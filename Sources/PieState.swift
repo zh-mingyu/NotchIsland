@@ -54,11 +54,40 @@ final class PieState: ObservableObject {
             }
 
         case "screenshot":
-            // Interactive area screenshot straight to clipboard
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-            p.arguments = ["-ic"]
-            try? p.run()
+            // Wait briefly so the pie wheel fully fades out before the crosshair appears,
+            // then capture interactively and write PNG + TIFF directly to macOS general clipboard.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+                let tmpPath = NSTemporaryDirectory() + "notchisland-shot-\(UUID().uuidString).png"
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let p = Process()
+                    p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+                    p.arguments = ["-i", "-t", "png", tmpPath]
+                    do {
+                        try p.run()
+                        p.waitUntilExit()
+                    } catch {
+                        return
+                    }
+
+                    guard FileManager.default.fileExists(atPath: tmpPath),
+                          let pngData = try? Data(contentsOf: URL(fileURLWithPath: tmpPath)),
+                          !pngData.isEmpty else {
+                        try? FileManager.default.removeItem(atPath: tmpPath)
+                        return
+                    }
+                    try? FileManager.default.removeItem(atPath: tmpPath)
+
+                    DispatchQueue.main.async {
+                        let pb = NSPasteboard.general
+                        pb.clearContents()
+                        pb.setData(pngData, forType: .png)
+                        if let img = NSImage(data: pngData), let tiff = img.tiffRepresentation {
+                            pb.setData(tiff, forType: .tiff)
+                        }
+                        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+                    }
+                }
+            }
 
         case "lock":
             let p = Process()
