@@ -91,7 +91,7 @@ final class AntigravityMonitor: ObservableObject {
 
     init() {
         poll()
-        timer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
+        timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.poll()
             }
@@ -326,64 +326,87 @@ final class AntigravityMonitor: ObservableObject {
     nonisolated private static func fetchClaudeCodeTasks(desktopRunning: Bool) -> [AgyTask] {
         let home = NSHomeDirectory() as NSString
         var all: [AgyTask] = []
-        // CLI sessions (~/.claude/projects): short 25s window so exited CLI disappears quickly
-        all.append(contentsOf: scanRecentJSONLSessions(
-            root: home.appendingPathComponent(".claude/projects"),
-            source: "Claude",
-            maxAgeSeconds: 25
-        ))
-        // Desktop sessions: only show while Claude.app is actually running
+        all.append(contentsOf: scanClaudeSessions(root: home.appendingPathComponent(".claude/projects"), maxAgeSeconds: 18))
         if desktopRunning {
             let desktopRoots = [
                 home.appendingPathComponent("Library/Application Support/Claude/local-agent-mode-sessions"),
                 home.appendingPathComponent("Library/Application Support/Claude-3p/local-agent-mode-sessions")
             ]
             for root in desktopRoots {
-                all.append(contentsOf: scanRecentJSONLSessions(root: root, source: "Claude", maxAgeSeconds: 60))
+                all.append(contentsOf: scanClaudeSessions(root: root, maxAgeSeconds: 18))
             }
         }
         return Array(all.prefix(3))
     }
 
+    nonisolated private static func scanClaudeSessions(root: String, maxAgeSeconds: TimeInterval) -> [AgyTask] {
+        let recent = findRecentFiles(root: root, suffixes: [".jsonl"], maxAgeSeconds: maxAgeSeconds)
+        let now = Date()
+        var tasks: [AgyTask] = []
+        for (mtime, url) in recent.prefix(3) {
+            let parsed = parseClaudeTail(url: url)
+            if parsed.isCompleted && now.timeIntervalSince(mtime) > 3 { continue }
+            let isHot = !parsed.isCompleted && now.timeIntervalSince(mtime) <= 8
+            let folder = url.deletingLastPathComponent().lastPathComponent
+            tasks.append(
+                AgyTask(
+                    id: "Claude_\(url.path)",
+                    source: "Claude",
+                    title: parsed.title.isEmpty ? "Claude Session" : parsed.title,
+                    project: folder,
+                    isRunning: isHot,
+                    isBackgroundActive: !isHot,
+                    liveThought: parsed.shortThought,
+                    liveAction: parsed.firstAction,
+                    detailThinking: parsed.detailThinking,
+                    recentActions: parsed.recentActions
+                )
+            )
+        }
+        return tasks
+    }
+
     /// Lightweight read-only scanner for Codex CLI / App local sessions (~/.codex/sessions)
     nonisolated private static func fetchCodexTasks(desktopRunning: Bool) -> [AgyTask] {
         let root = (NSHomeDirectory() as NSString).appendingPathComponent(".codex/sessions")
-        // If Codex/ChatGPT app is closed, use tight 15s window (only catches active CLI)
-        let window: TimeInterval = desktopRunning ? 45 : 15
-        return scanRecentJSONLSessions(root: root, source: "Codex", maxAgeSeconds: window)
+        let recent = findRecentFiles(root: root, suffixes: [".jsonl"], maxAgeSeconds: desktopRunning ? 25 : 15)
+        let now = Date()
+        var tasks: [AgyTask] = []
+        for (mtime, url) in recent.prefix(3) {
+            let parsed = parseCodexTail(url: url)
+            if parsed.isCompleted { continue }
+            let isHot = now.timeIntervalSince(mtime) <= 8
+            let folder = url.deletingLastPathComponent().lastPathComponent
+            tasks.append(
+                AgyTask(
+                    id: "Codex_\(url.path)",
+                    source: "Codex",
+                    title: "Codex Session",
+                    project: folder,
+                    isRunning: isHot,
+                    isBackgroundActive: !isHot,
+                    liveThought: parsed.shortThought,
+                    liveAction: parsed.firstAction,
+                    detailThinking: parsed.detailThinking,
+                    recentActions: parsed.recentActions
+                )
+            )
+        }
+        return tasks
     }
 
     /// Lightweight read-only scanner for DeepSeek Harness (DSH) local sessions (~/.dsh/sessions)
     nonisolated private static func fetchDshTasks() -> [AgyTask] {
         let root = (NSHomeDirectory() as NSString).appendingPathComponent(".dsh/sessions")
-        let fm = FileManager.default
-        guard fm.fileExists(atPath: root),
-              let enumerator = fm.enumerator(
-                  at: URL(fileURLWithPath: root),
-                  includingPropertiesForKeys: [.contentModificationDateKey],
-                  options: [.skipsHiddenFiles]
-              ) else { return [] }
-
+        let recent = findRecentFiles(root: root, suffixes: [".jsonl", ".jsonl.zstd"], maxAgeSeconds: 20)
         let now = Date()
-        var recentFiles: [(Date, URL)] = []
-        for case let url as URL in enumerator {
-            let name = url.lastPathComponent
-            guard name.hasSuffix(".jsonl") || name.hasSuffix(".jsonl.zstd") else { continue }
-            if let vals = try? url.resourceValues(forKeys: [.contentModificationDateKey]),
-               let mtime = vals.contentModificationDate,
-               now.timeIntervalSince(mtime) <= 60 {
-                recentFiles.append((mtime, url))
-            }
-        }
-        recentFiles.sort { $0.0 > $1.0 }
-
         var tasks: [AgyTask] = []
-        for (mtime, url) in recentFiles.prefix(3) {
-            let isHot = now.timeIntervalSince(mtime) <= 20
+        for (mtime, url) in recent.prefix(3) {
+            let parsed = parseDshTail(url: url)
+            if parsed.isCompleted { continue }
+            let isHot = now.timeIntervalSince(mtime) <= 6
             let sessionDir = url.deletingLastPathComponent()
-            let rawProj = sessionDir.deletingLastPathComponent().lastPathComponent
-            let cleanProj = decodeDshProjectName(rawProj)
-            let (thought, action) = url.pathExtension == "jsonl" ? readGenericJSONLTail(url: url) : ("", "")
+            let cleanProj = decodeDshProjectName(sessionDir.deletingLastPathComponent().lastPathComponent)
             tasks.append(
                 AgyTask(
                     id: "DSH_\(sessionDir.lastPathComponent)",
@@ -392,14 +415,213 @@ final class AntigravityMonitor: ObservableObject {
                     project: cleanProj,
                     isRunning: isHot,
                     isBackgroundActive: !isHot,
-                    liveThought: thought.isEmpty ? (isHot ? "Active session running…" : "Recently active") : thought,
-                    liveAction: action,
-                    detailThinking: thought.isEmpty ? "DeepSeek Harness session in \(cleanProj)" : thought,
-                    recentActions: action.isEmpty ? [] : [action]
+                    liveThought: parsed.shortThought.isEmpty ? "Working…" : parsed.shortThought,
+                    liveAction: parsed.firstAction,
+                    detailThinking: parsed.detailThinking.isEmpty ? "DeepSeek Harness active in \(cleanProj)" : parsed.detailThinking,
+                    recentActions: parsed.recentActions
                 )
             )
         }
         return tasks
+    }
+
+    private struct ParsedTail {
+        var isCompleted: Bool = false
+        var title: String = ""
+        var shortThought: String = ""
+        var detailThinking: String = ""
+        var recentActions: [String] = []
+        var firstAction: String { recentActions.first.map { "Running: \($0)" } ?? "" }
+    }
+
+    nonisolated private static func findRecentFiles(root: String, suffixes: [String], maxAgeSeconds: TimeInterval) -> [(Date, URL)] {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: root),
+              let enumerator = fm.enumerator(
+                  at: URL(fileURLWithPath: root),
+                  includingPropertiesForKeys: [.contentModificationDateKey],
+                  options: [.skipsHiddenFiles]
+              ) else { return [] }
+        let now = Date()
+        var found: [(Date, URL)] = []
+        for case let url as URL in enumerator {
+            let name = url.lastPathComponent
+            guard suffixes.contains(where: { name.hasSuffix($0) }) else { continue }
+            if let vals = try? url.resourceValues(forKeys: [.contentModificationDateKey]),
+               let mtime = vals.contentModificationDate,
+               now.timeIntervalSince(mtime) <= maxAgeSeconds {
+                found.append((mtime, url))
+            }
+        }
+        found.sort { $0.0 > $1.0 }
+        return found
+    }
+
+    nonisolated private static func readTailText(url: URL, maxBytes: UInt64 = 32_768) -> String? {
+        guard let fh = FileHandle(forReadingAtPath: url.path) else { return nil }
+        defer { try? fh.close() }
+        let sz = fh.seekToEndOfFile()
+        fh.seek(toFileOffset: sz - min(sz, maxBytes))
+        return String(data: fh.readDataToEndOfFile(), encoding: .utf8)
+    }
+
+    nonisolated private static func parseClaudeTail(url: URL) -> ParsedTail {
+        var res = ParsedTail()
+        guard let chunk = readTailText(url: url, maxBytes: 48_000) else { return res }
+        let lines = chunk.components(separatedBy: "\n").filter { $0.trimmingCharacters(in: .whitespaces).hasPrefix("{") }
+        guard !lines.isEmpty else { return res }
+
+        // Check if last event signals turn completion
+        if let lastData = lines.last?.data(using: .utf8),
+           let lastObj = try? JSONSerialization.jsonObject(with: lastData) as? [String: Any] {
+            let t = lastObj["type"] as? String ?? ""
+            let sub = lastObj["subtype"] as? String ?? ""
+            if t == "result" || sub == "turn_duration" {
+                res.isCompleted = true
+            }
+        }
+
+        for raw in lines.reversed() {
+            guard let d = raw.data(using: .utf8),
+                  let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { continue }
+            let t = obj["type"] as? String ?? ""
+            if t == "assistant", let msg = obj["message"] as? [String: Any], let blocks = msg["content"] as? [[String: Any]] {
+                for b in blocks.reversed() {
+                    let bt = b["type"] as? String ?? ""
+                    if bt == "thinking", let th = b["thinking"] as? String, res.detailThinking.isEmpty {
+                        let cleaned = cleanMultiLine(th, limit: 340)
+                        if !cleaned.isEmpty {
+                            res.detailThinking = cleaned
+                            res.shortThought = cleanOneLine(th)
+                        }
+                    } else if bt == "tool_use", let name = b["name"] as? String, res.recentActions.count < 3 {
+                        if !res.recentActions.contains(name) { res.recentActions.append(name) }
+                    } else if bt == "text", let txt = b["text"] as? String, res.detailThinking.isEmpty {
+                        let cleaned = cleanMultiLine(txt, limit: 340)
+                        if !cleaned.isEmpty {
+                            res.detailThinking = cleaned
+                            res.shortThought = cleanOneLine(txt)
+                        }
+                    }
+                }
+            } else if t == "user", res.title.isEmpty, let msg = obj["message"] as? [String: Any] {
+                if let s = msg["content"] as? String {
+                    let c = cleanOneLine(s)
+                    if !c.isEmpty { res.title = String(c.prefix(28)) }
+                }
+            }
+            if !res.detailThinking.isEmpty && res.recentActions.count >= 3 && !res.title.isEmpty { break }
+        }
+        return res
+    }
+
+    nonisolated private static func parseCodexTail(url: URL) -> ParsedTail {
+        var res = ParsedTail()
+        guard let chunk = readTailText(url: url, maxBytes: 48_000) else { return res }
+        let lines = chunk.components(separatedBy: "\n").filter { $0.trimmingCharacters(in: .whitespaces).hasPrefix("{") }
+        guard !lines.isEmpty else { return res }
+
+        if let lastData = lines.last?.data(using: .utf8),
+           let lastObj = try? JSONSerialization.jsonObject(with: lastData) as? [String: Any],
+           let payload = lastObj["payload"] as? [String: Any],
+           (payload["type"] as? String) == "task_complete" {
+            res.isCompleted = true
+            return res
+        }
+
+        for raw in lines.reversed() {
+            guard let d = raw.data(using: .utf8),
+                  let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+                  let payload = obj["payload"] as? [String: Any] else { continue }
+            let ptype = payload["type"] as? String ?? ""
+            if ptype == "reasoning", res.detailThinking.isEmpty, let summary = payload["summary"] as? [[String: Any]] {
+                let joined = summary.compactMap { $0["text"] as? String }.joined(separator: "\n")
+                let cleaned = cleanMultiLine(joined, limit: 340)
+                if !cleaned.isEmpty {
+                    res.detailThinking = cleaned
+                    res.shortThought = cleanOneLine(joined)
+                }
+            } else if (ptype == "function_call" || ptype == "custom_tool_call"),
+                      let name = payload["name"] as? String, res.recentActions.count < 3 {
+                if !res.recentActions.contains(name) { res.recentActions.append(name) }
+            } else if ptype == "message", (payload["role"] as? String) == "assistant",
+                      res.detailThinking.isEmpty, let content = payload["content"] as? [[String: Any]] {
+                let joined = content.compactMap { $0["text"] as? String }.joined(separator: "\n")
+                let cleaned = cleanMultiLine(joined, limit: 340)
+                if !cleaned.isEmpty {
+                    res.detailThinking = cleaned
+                    res.shortThought = cleanOneLine(joined)
+                }
+            }
+            if !res.detailThinking.isEmpty && res.recentActions.count >= 3 { break }
+        }
+        return res
+    }
+
+    nonisolated private static func parseDshTail(url: URL) -> ParsedTail {
+        var res = ParsedTail()
+        let text: String?
+        if url.lastPathComponent.hasSuffix(".zstd") {
+            let zstdPath = FileManager.default.isExecutableFile(atPath: "/opt/homebrew/bin/zstd")
+                ? "/opt/homebrew/bin/zstd"
+                : "/usr/local/bin/zstd"
+            guard FileManager.default.isExecutableFile(atPath: zstdPath) else { return res }
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: zstdPath)
+            proc.arguments = ["-dc", url.path]
+            let pipe = Pipe()
+            proc.standardOutput = pipe
+            proc.standardError = Pipe()
+            do {
+                try proc.run()
+                let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                proc.waitUntilExit()
+                let tailData = data.count > 48_000 ? data.suffix(48_000) : data
+                text = String(data: tailData, encoding: .utf8)
+            } catch {
+                text = nil
+            }
+        } else {
+            text = readTailText(url: url, maxBytes: 48_000)
+        }
+
+        guard let chunk = text else { return res }
+        let lines = chunk.components(separatedBy: "\n").filter { $0.trimmingCharacters(in: .whitespaces).hasPrefix("{") }
+        guard !lines.isEmpty else { return res }
+
+        // Exact DSH completion check: last event is turn/end
+        if let lastData = lines.last?.data(using: .utf8),
+           let lastObj = try? JSONSerialization.jsonObject(with: lastData) as? [String: Any],
+           (lastObj["type"] as? String) == "turn/end" {
+            res.isCompleted = true
+            return res
+        }
+
+        for raw in lines.reversed() {
+            guard let d = raw.data(using: .utf8),
+                  let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { continue }
+            let evType = obj["type"] as? String ?? ""
+            if evType == "assistant/message",
+               let dataObj = obj["data"] as? [String: Any],
+               let msg = dataObj["message"] as? [String: Any],
+               let blocks = msg["content"] as? [[String: Any]] {
+                for b in blocks.reversed() {
+                    let bt = b["type"] as? String ?? ""
+                    if bt == "reasoning", let th = b["text"] as? String, !th.isEmpty, res.detailThinking.isEmpty {
+                        res.detailThinking = cleanMultiLine(th, limit: 340)
+                        res.shortThought = cleanOneLine(th)
+                    } else if (bt == "tool_use" || bt == "tool-call" || bt == "tool_call"),
+                              let name = b["name"] as? String, res.recentActions.count < 3 {
+                        if !res.recentActions.contains(name) { res.recentActions.append(name) }
+                    } else if bt == "text", let txt = b["text"] as? String, !txt.isEmpty, res.detailThinking.isEmpty {
+                        res.detailThinking = cleanMultiLine(txt, limit: 340)
+                        res.shortThought = cleanOneLine(txt)
+                    }
+                }
+            }
+            if !res.detailThinking.isEmpty && res.recentActions.count >= 3 { break }
+        }
+        return res
     }
 
     nonisolated private static func decodeDshProjectName(_ raw: String) -> String {
@@ -409,76 +631,6 @@ final class AntigravityMonitor: ObservableObject {
             return String(last)
         }
         return trimmed.isEmpty ? "Workspace" : trimmed
-    }
-
-    nonisolated private static func scanRecentJSONLSessions(root: String, source: String, maxAgeSeconds: TimeInterval) -> [AgyTask] {
-        let fm = FileManager.default
-        guard fm.fileExists(atPath: root),
-              let enumerator = fm.enumerator(
-                  at: URL(fileURLWithPath: root),
-                  includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey],
-                  options: [.skipsHiddenFiles]
-              ) else { return [] }
-
-        let now = Date()
-        var recentFiles: [(Date, URL)] = []
-        for case let url as URL in enumerator {
-            guard url.pathExtension == "jsonl" else { continue }
-            if let vals = try? url.resourceValues(forKeys: [.contentModificationDateKey]),
-               let mtime = vals.contentModificationDate,
-               now.timeIntervalSince(mtime) <= maxAgeSeconds {
-                recentFiles.append((mtime, url))
-            }
-        }
-        recentFiles.sort { $0.0 > $1.0 }
-
-        var tasks: [AgyTask] = []
-        for (mtime, url) in recentFiles.prefix(3) {
-            let isHot = now.timeIntervalSince(mtime) <= 20
-            let folder = url.deletingLastPathComponent().lastPathComponent
-            let (thought, action) = readGenericJSONLTail(url: url)
-            tasks.append(
-                AgyTask(
-                    id: "\(source)_\(url.path)",
-                    source: source,
-                    title: "\(source) Session",
-                    project: folder,
-                    isRunning: isHot,
-                    isBackgroundActive: !isHot,
-                    liveThought: thought,
-                    liveAction: action,
-                    detailThinking: thought,
-                    recentActions: action.isEmpty ? [] : [action]
-                )
-            )
-        }
-        return tasks
-    }
-
-    nonisolated private static func readGenericJSONLTail(url: URL) -> (String, String) {
-        guard let fh = FileHandle(forReadingAtPath: url.path) else { return ("", "") }
-        defer { try? fh.close() }
-        let sz = fh.seekToEndOfFile()
-        fh.seek(toFileOffset: sz - min(sz, 16_384))
-        guard let chunk = String(data: fh.readDataToEndOfFile(), encoding: .utf8) else { return ("", "") }
-
-        for raw in chunk.components(separatedBy: "\n").reversed() {
-            let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard line.hasPrefix("{"), let d = line.data(using: .utf8),
-                  let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { continue }
-            if let msg = obj["message"] as? [String: Any], let content = msg["content"] as? String {
-                let c = cleanOneLine(content)
-                if !c.isEmpty { return (c, "") }
-            }
-            if let content = obj["content"] as? String {
-                let c = cleanOneLine(content)
-                if !c.isEmpty { return (c, "") }
-            }
-            if let tool = obj["tool_name"] as? String ?? obj["name"] as? String, !tool.isEmpty {
-                return ("", "Tool: \(tool)")
-            }
-        }
-        return ("", "")
     }
 
     nonisolated private static func colText(_ stmt: OpaquePointer, _ idx: Int32) -> String {
