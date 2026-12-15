@@ -76,9 +76,6 @@ final class VeilWindowController {
             let handled: Bool = MainActor.assumeIsolated {
                 guard let self, self.state.isActive else { return false }
                 switch keyCode {
-                case 53, 36, 49: // Esc, Return, Space -> prompt Touch ID / Password unlock
-                    self.requestUnlock()
-                    return true
                 case 18: // 1 -> Frost
                     withAnimation(.easeInOut(duration: 0.25)) { self.state.style = .frostedLight }
                     return true
@@ -89,7 +86,9 @@ final class VeilWindowController {
                     withAnimation(.easeInOut(duration: 0.25)) { self.state.style = .aurora }
                     return true
                 default:
-                    return false
+                    // Any other key immediately wakes Touch ID / Password authentication
+                    self.requestUnlock()
+                    return true
                 }
             }
             return handled ? nil : ev

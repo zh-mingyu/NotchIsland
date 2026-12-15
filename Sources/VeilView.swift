@@ -90,7 +90,7 @@ struct VeilOverlayView: View {
             backdropLayer
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
-                .onTapGesture(count: 2) {
+                .onTapGesture {
                     onRequestUnlock()
                 }
 
@@ -100,7 +100,7 @@ struct VeilOverlayView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "lock.fill")
                             .font(.system(size: 12, weight: .semibold))
-                        Text(state.isAuthenticating ? "Authenticating…" : "Locked with Touch ID")
+                        Text(state.isAuthenticating ? "Authenticating…" : "Click or press any key to unlock")
                             .font(.system(size: 12, weight: .medium))
                     }
                     .foregroundColor(isDark ? .white.opacity(0.55) : .black.opacity(0.45))
