@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+DIR="$(cd "$(dirname "$0")" && pwd)"
+APP="$DIR/NotchIsland.app"
+BIN="$APP/Contents/MacOS/NotchIsland"
+
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+
+cat > "$APP/Contents/Info.plist" << 'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key>
+    <string>NotchIsland</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.zmy.NotchIsland</string>
+    <key>CFBundleName</key>
+    <string>NotchIsland</string>
+    <key>CFBundleVersion</key>
+    <string>1.0</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>26.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+</dict>
+</plist>
+EOF
+
+echo "Compiling NotchIsland (Swift native arm64)..."
+swiftc \
+  -O \
+  -target arm64-apple-macosx26.0 \
+  -lsqlite3 \
+  -framework AppKit \
+  -framework QuartzCore \
+  -framework SwiftUI \
+  -framework ImageIO \
+  -framework PDFKit \
+  -framework UniformTypeIdentifiers \
+  "$DIR/Sources/AntigravityMonitor.swift" \
+  "$DIR/Sources/IslandState.swift" \
+  "$DIR/Sources/NotchWindowController.swift" \
+  "$DIR/Sources/NotchIslandView.swift" \
+  "$DIR/Sources/main.swift" \
+  -o "$BIN"
+
+# Kill any previous instance cleanly
+pkill -x NotchIsland 2>/dev/null || true
+
+echo "Launching NotchIsland.app..."
+open "$APP"
+echo "✅ NotchIsland 已启动！把鼠标移到 MacBook 刘海处即可丝滑展开。"

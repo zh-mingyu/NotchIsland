@@ -1,0 +1,81 @@
+import AppKit
+import SwiftUI
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var statusItem: NSStatusItem?
+    private let islandState = IslandState()
+    private let agyMonitor = AntigravityMonitor()
+    private var controller: NotchWindowController?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Accessory app: no Dock icon, lives seamlessly in Notch + Menu Bar
+        NSApp.setActivationPolicy(.accessory)
+
+        controller = NotchWindowController(state: islandState, monitor: agyMonitor)
+        setupMenuBar()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        islandState.cleanup()
+    }
+
+    private func makeMinimalIslandIcon() -> NSImage {
+        let size = NSSize(width: 20, height: 18)
+        let img = NSImage(size: size, flipped: false) { _ in
+            NSColor.labelColor.setStroke()
+            NSColor.labelColor.setFill()
+            // Sleek horizontal Dynamic Island capsule outline
+            let pillRect = NSRect(x: 1.5, y: 4.5, width: 17, height: 9)
+            let pill = NSBezierPath(roundedRect: pillRect, xRadius: 4.5, yRadius: 4.5)
+            pill.lineWidth = 1.5
+            pill.stroke()
+            // Subtle inner camera/lens dot on right side
+            let dot = NSBezierPath(ovalIn: NSRect(x: 12.6, y: 7.3, width: 3.4, height: 3.4))
+            dot.fill()
+            return true
+        }
+        img.isTemplate = true
+        return img
+    }
+
+    private func setupMenuBar() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let btn = item.button {
+            btn.image = makeMinimalIslandIcon()
+        }
+
+        let menu = NSMenu()
+        menu.addItem(NSMenuItem(title: "展开 / 收起灵动岛", action: #selector(toggleIsland), keyEquivalent: "i"))
+        menu.addItem(NSMenuItem(title: "固定 / 取消固定", action: #selector(togglePin), keyEquivalent: "p"))
+        menu.addItem(NSMenuItem.separator())
+        menu.addItem(NSMenuItem(title: "退出 NotchIsland", action: #selector(quitApp), keyEquivalent: "q"))
+        item.menu = menu
+        statusItem = item
+    }
+
+    @objc private func toggleIsland() {
+        controller?.toggleExpanded()
+    }
+
+    @objc private func togglePin() {
+        islandState.isPinned.toggle()
+        if islandState.isPinned {
+            withAnimation(.spring(response: 0.36, dampingFraction: 0.78)) {
+                islandState.isExpanded = true
+            }
+            controller?.panel.ignoresMouseEvents = false
+        }
+    }
+
+    @objc private func quitApp() {
+        NSApp.terminate(nil)
+    }
+}
+
+MainActor.assumeIsolated {
+    let app = NSApplication.shared
+    let delegate = AppDelegate()
+    app.delegate = delegate
+    app.run()
+}
