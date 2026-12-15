@@ -411,7 +411,7 @@ final class AntigravityMonitor: ObservableObject {
                 AgyTask(
                     id: "DSH_\(sessionDir.lastPathComponent)",
                     source: "DSH",
-                    title: "DeepSeek Harness",
+                    title: parsed.title.isEmpty ? "DeepSeek Harness" : parsed.title,
                     project: cleanProj,
                     isRunning: isHot,
                     isBackgroundActive: !isHot,
@@ -560,7 +560,7 @@ final class AntigravityMonitor: ObservableObject {
 
     nonisolated private static func parseDshTail(url: URL) -> ParsedTail {
         var res = ParsedTail()
-        let text: String?
+        let fullText: String?
         if url.lastPathComponent.hasSuffix(".zstd") {
             let zstdPath = FileManager.default.isExecutableFile(atPath: "/opt/homebrew/bin/zstd")
                 ? "/opt/homebrew/bin/zstd"
@@ -576,28 +576,40 @@ final class AntigravityMonitor: ObservableObject {
                 try proc.run()
                 let data = pipe.fileHandleForReading.readDataToEndOfFile()
                 proc.waitUntilExit()
-                let tailData = data.count > 48_000 ? data.suffix(48_000) : data
-                text = String(data: tailData, encoding: .utf8)
+                fullText = String(data: data, encoding: .utf8)
             } catch {
-                text = nil
+                fullText = nil
             }
         } else {
-            text = readTailText(url: url, maxBytes: 48_000)
+            fullText = try? String(contentsOf: url, encoding: .utf8)
         }
 
-        guard let chunk = text else { return res }
-        let lines = chunk.components(separatedBy: "\n").filter { $0.trimmingCharacters(in: .whitespaces).hasPrefix("{") }
-        guard !lines.isEmpty else { return res }
+        guard let allText = fullText else { return res }
+        let allLines = allText.components(separatedBy: "\n").filter { $0.trimmingCharacters(in: .whitespaces).hasPrefix("{") }
+        guard !allLines.isEmpty else { return res }
 
         // Exact DSH completion check: last event is turn/end
-        if let lastData = lines.last?.data(using: .utf8),
+        if let lastData = allLines.last?.data(using: .utf8),
            let lastObj = try? JSONSerialization.jsonObject(with: lastData) as? [String: Any],
            (lastObj["type"] as? String) == "turn/end" {
             res.isCompleted = true
             return res
         }
 
-        for raw in lines.reversed() {
+        // Extract latest real window title from `session/title` events
+        for raw in allLines.reversed() {
+            if raw.contains("\"session/title\""),
+               let d = raw.data(using: .utf8),
+               let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+               (obj["type"] as? String) == "session/title",
+               let dataObj = obj["data"] as? [String: Any],
+               let title = dataObj["title"] as? String, !title.isEmpty {
+                res.title = title
+                break
+            }
+        }
+
+        for raw in allLines.suffix(60).reversed() {
             guard let d = raw.data(using: .utf8),
                   let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { continue }
             let evType = obj["type"] as? String ?? ""
