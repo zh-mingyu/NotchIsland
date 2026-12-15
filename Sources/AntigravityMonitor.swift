@@ -103,11 +103,18 @@ final class AntigravityMonitor: ObservableObject {
     }
 
     func poll() {
+        let runningNames = Set(
+            NSWorkspace.shared.runningApplications.compactMap { $0.localizedName?.lowercased() }
+        )
+        let hasClaudeApp = runningNames.contains { $0.contains("claude") }
+        let hasCodexApp = runningNames.contains { $0.contains("codex") || $0.contains("chatgpt") }
+        let hasDshApp = runningNames.contains { $0.contains("deepseek harness") || $0 == "dsh" }
+
         Task.detached(priority: .utility) {
             let agyTasks = Self.fetchFromSQLite()
-            let claudeTasks = Self.fetchClaudeCodeTasks()
-            let codexTasks = Self.fetchCodexTasks()
-            let dshTasks = Self.fetchDshTasks()
+            let claudeTasks = Self.fetchClaudeCodeTasks(desktopRunning: hasClaudeApp)
+            let codexTasks = Self.fetchCodexTasks(desktopRunning: hasCodexApp)
+            let dshTasks = hasDshApp ? Self.fetchDshTasks() : []
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 // Keep existing AGY tasks if SQLite hit a transient lock
@@ -316,24 +323,34 @@ final class AntigravityMonitor: ObservableObject {
     }
 
     /// Lightweight read-only scanner for Claude Code CLI & Claude Desktop local agent sessions
-    nonisolated private static func fetchClaudeCodeTasks() -> [AgyTask] {
+    nonisolated private static func fetchClaudeCodeTasks(desktopRunning: Bool) -> [AgyTask] {
         let home = NSHomeDirectory() as NSString
-        let roots = [
-            home.appendingPathComponent(".claude/projects"),
-            home.appendingPathComponent("Library/Application Support/Claude/local-agent-mode-sessions"),
-            home.appendingPathComponent("Library/Application Support/Claude-3p/local-agent-mode-sessions")
-        ]
         var all: [AgyTask] = []
-        for root in roots {
-            all.append(contentsOf: scanRecentJSONLSessions(root: root, source: "Claude", maxAgeSeconds: 180))
+        // CLI sessions (~/.claude/projects): short 25s window so exited CLI disappears quickly
+        all.append(contentsOf: scanRecentJSONLSessions(
+            root: home.appendingPathComponent(".claude/projects"),
+            source: "Claude",
+            maxAgeSeconds: 25
+        ))
+        // Desktop sessions: only show while Claude.app is actually running
+        if desktopRunning {
+            let desktopRoots = [
+                home.appendingPathComponent("Library/Application Support/Claude/local-agent-mode-sessions"),
+                home.appendingPathComponent("Library/Application Support/Claude-3p/local-agent-mode-sessions")
+            ]
+            for root in desktopRoots {
+                all.append(contentsOf: scanRecentJSONLSessions(root: root, source: "Claude", maxAgeSeconds: 60))
+            }
         }
         return Array(all.prefix(3))
     }
 
-    /// Lightweight read-only scanner for Codex CLI local sessions (~/.codex/sessions)
-    nonisolated private static func fetchCodexTasks() -> [AgyTask] {
+    /// Lightweight read-only scanner for Codex CLI / App local sessions (~/.codex/sessions)
+    nonisolated private static func fetchCodexTasks(desktopRunning: Bool) -> [AgyTask] {
         let root = (NSHomeDirectory() as NSString).appendingPathComponent(".codex/sessions")
-        return scanRecentJSONLSessions(root: root, source: "Codex", maxAgeSeconds: 180)
+        // If Codex/ChatGPT app is closed, use tight 15s window (only catches active CLI)
+        let window: TimeInterval = desktopRunning ? 45 : 15
+        return scanRecentJSONLSessions(root: root, source: "Codex", maxAgeSeconds: window)
     }
 
     /// Lightweight read-only scanner for DeepSeek Harness (DSH) local sessions (~/.dsh/sessions)
@@ -354,7 +371,7 @@ final class AntigravityMonitor: ObservableObject {
             guard name.hasSuffix(".jsonl") || name.hasSuffix(".jsonl.zstd") else { continue }
             if let vals = try? url.resourceValues(forKeys: [.contentModificationDateKey]),
                let mtime = vals.contentModificationDate,
-               now.timeIntervalSince(mtime) <= 180 {
+               now.timeIntervalSince(mtime) <= 60 {
                 recentFiles.append((mtime, url))
             }
         }
