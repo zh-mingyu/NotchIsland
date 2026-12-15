@@ -13,7 +13,9 @@ enum VeilStyle: String, CaseIterable, Identifiable {
 @MainActor
 final class VeilState: ObservableObject {
     @Published var isActive: Bool = false
+    @Published var isCurtainDown: Bool = false
     @Published var isRevealed: Bool = false
+    @Published var isLockedIcon: Bool = false
     @Published var isAuthenticating: Bool = false
     @Published var style: VeilStyle = .frostedLight
     @Published var now: Date = Date()

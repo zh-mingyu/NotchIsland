@@ -106,7 +106,9 @@ final class VeilWindowController {
     func present() {
         guard !state.isActive else { return }
         state.isActive = true
+        state.isCurtainDown = false
         state.isRevealed = false
+        state.isLockedIcon = false
         state.isAuthenticating = false
         state.isHoveringControls = false
         state.startClock()
@@ -136,7 +138,7 @@ final class VeilWindowController {
             panel.level = veilLevel
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
             panel.hidesOnDeactivate = false
-            panel.alphaValue = 0
+            panel.alphaValue = 1.0
 
             let view = VeilOverlayView(state: state, isPrimaryScreen: isPrimary) { [weak self] in
                 self?.requestUnlock()
@@ -153,20 +155,26 @@ final class VeilWindowController {
                 NSApp.activate(ignoringOtherApps: true)
             }
 
-            // Silky Apple expo-out curtain dissolve (no harsh full-screen scale jump)
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.46
-                ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
-                panel.animator().alphaValue = 1.0
-            }
-
             panels.append(panel)
         }
 
-        // Staggered clock card + bottom pill float-in right as the mist settles
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) { [weak self] in
+        // 1. Pull the glass curtain smoothly down from the top edge
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak self] in
+            guard let self, self.state.isActive else { return }
+            self.state.isCurtainDown = true
+        }
+
+        // 2. Float in the dynamic clock card as the curtain sweeps across center
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { [weak self] in
             guard let self, self.state.isActive else { return }
             self.state.isRevealed = true
+        }
+
+        // 3. Snap the lock icon shut with a tactile haptic click as the curtain lands
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.42) { [weak self] in
+            guard let self, self.state.isActive else { return }
+            self.state.isLockedIcon = true
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
         }
     }
 
@@ -201,7 +209,9 @@ final class VeilWindowController {
     private func dismiss() {
         guard state.isActive else { return }
         state.isActive = false
+        state.isLockedIcon = false
         state.isRevealed = false
+        state.isCurtainDown = false
         state.isAuthenticating = false
         state.stopClock()
         releaseNoDisplaySleep()
@@ -210,19 +220,12 @@ final class VeilWindowController {
         let closingPanels = panels
         panels.removeAll()
 
-        NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = 0.36
-            ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.4, 0.0, 0.2, 1.0)
+        // Wait for the glass curtain to roll cleanly back up to the top before ordering out
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.44) {
             for p in closingPanels {
-                p.animator().alphaValue = 0.0
+                p.orderOut(nil)
             }
-        }, completionHandler: {
-            Task { @MainActor in
-                for p in closingPanels {
-                    p.orderOut(nil)
-                }
-            }
-        })
+        }
     }
 
     private func acquireNoDisplaySleep() {
