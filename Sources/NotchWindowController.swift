@@ -165,10 +165,10 @@ final class NotchWindowController {
                         let pop = CASpringAnimation(keyPath: "transform")
                         pop.mass = 0.65
                         pop.stiffness = 380
-                        pop.damping = 18
-                        pop.initialVelocity = 3.5
+                        pop.damping = 21.5
+                        pop.initialVelocity = 2.2
                         pop.duration = pop.settlingDuration
-                        pop.fromValue = CATransform3DMakeScale(0.82, 0.82, 1.0)
+                        pop.fromValue = CATransform3DMakeScale(0.88, 0.88, 1.0)
                         pop.toValue = CATransform3DIdentity
                         pLayer.add(pop, forKey: "previewPop")
                     }
@@ -222,11 +222,11 @@ final class NotchWindowController {
             if expand {
                 let spring = CASpringAnimation(keyPath: "transform")
                 spring.mass = 0.72
-                spring.stiffness = 340
-                spring.damping = 16.5
-                spring.initialVelocity = 4.5
+                spring.stiffness = 350
+                spring.damping = 20.5
+                spring.initialVelocity = 2.8
                 spring.duration = spring.settlingDuration
-                spring.fromValue = CATransform3DMakeScale(0.68, 0.52, 1.0)
+                spring.fromValue = CATransform3DMakeScale(0.80, 0.70, 1.0)
                 spring.toValue = CATransform3DIdentity
                 layer.add(spring, forKey: "islandSpring")
             }
