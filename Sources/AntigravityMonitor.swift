@@ -107,11 +107,12 @@ final class AntigravityMonitor: ObservableObject {
             let agyTasks = Self.fetchFromSQLite()
             let claudeTasks = Self.fetchClaudeCodeTasks()
             let codexTasks = Self.fetchCodexTasks()
+            let dshTasks = Self.fetchDshTasks()
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 // Keep existing AGY tasks if SQLite hit a transient lock
                 let existingAgy = self.tasks.filter { $0.source == "AGY" }
-                let combined = (agyTasks ?? existingAgy) + claudeTasks + codexTasks
+                let combined = (agyTasks ?? existingAgy) + claudeTasks + codexTasks + dshTasks
                 if self.tasks != combined {
                     self.tasks = combined
                 }
@@ -120,13 +121,16 @@ final class AntigravityMonitor: ObservableObject {
     }
 
     func focusApp(for source: String = "AGY") {
-        let keyword: String
+        let keywords: [String]
         switch source {
-        case "Claude", "Codex": keyword = "terminal"
-        default: keyword = "antigravity"
+        case "Claude": keywords = ["claude"]
+        case "DSH": keywords = ["deepseek harness", "dsh"]
+        case "Codex": keywords = ["chatgpt", "codex", "terminal"]
+        default: keywords = ["antigravity"]
         }
-        if let app = NSWorkspace.shared.runningApplications.first(where: {
-            ($0.localizedName ?? "").lowercased().contains(keyword)
+        if let app = NSWorkspace.shared.runningApplications.first(where: { app in
+            let name = (app.localizedName ?? "").lowercased()
+            return keywords.contains { name.contains($0) }
         }) {
             app.activate(options: [.activateAllWindows])
         } else if source == "AGY" {
@@ -311,16 +315,83 @@ final class AntigravityMonitor: ObservableObject {
         return stripped.count > 90 ? String(stripped.prefix(90)) + "…" : stripped
     }
 
-    /// Lightweight read-only scanner for recently active Claude Code local sessions (~/.claude/projects)
+    /// Lightweight read-only scanner for Claude Code CLI & Claude Desktop local agent sessions
     nonisolated private static func fetchClaudeCodeTasks() -> [AgyTask] {
-        let root = (NSHomeDirectory() as NSString).appendingPathComponent(".claude/projects")
-        return scanRecentJSONLSessions(root: root, source: "Claude", maxAgeSeconds: 90)
+        let home = NSHomeDirectory() as NSString
+        let roots = [
+            home.appendingPathComponent(".claude/projects"),
+            home.appendingPathComponent("Library/Application Support/Claude/local-agent-mode-sessions"),
+            home.appendingPathComponent("Library/Application Support/Claude-3p/local-agent-mode-sessions")
+        ]
+        var all: [AgyTask] = []
+        for root in roots {
+            all.append(contentsOf: scanRecentJSONLSessions(root: root, source: "Claude", maxAgeSeconds: 180))
+        }
+        return Array(all.prefix(3))
     }
 
-    /// Lightweight read-only scanner for recently active Codex CLI local sessions (~/.codex/sessions)
+    /// Lightweight read-only scanner for Codex CLI local sessions (~/.codex/sessions)
     nonisolated private static func fetchCodexTasks() -> [AgyTask] {
         let root = (NSHomeDirectory() as NSString).appendingPathComponent(".codex/sessions")
-        return scanRecentJSONLSessions(root: root, source: "Codex", maxAgeSeconds: 90)
+        return scanRecentJSONLSessions(root: root, source: "Codex", maxAgeSeconds: 180)
+    }
+
+    /// Lightweight read-only scanner for DeepSeek Harness (DSH) local sessions (~/.dsh/sessions)
+    nonisolated private static func fetchDshTasks() -> [AgyTask] {
+        let root = (NSHomeDirectory() as NSString).appendingPathComponent(".dsh/sessions")
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: root),
+              let enumerator = fm.enumerator(
+                  at: URL(fileURLWithPath: root),
+                  includingPropertiesForKeys: [.contentModificationDateKey],
+                  options: [.skipsHiddenFiles]
+              ) else { return [] }
+
+        let now = Date()
+        var recentFiles: [(Date, URL)] = []
+        for case let url as URL in enumerator {
+            let name = url.lastPathComponent
+            guard name.hasSuffix(".jsonl") || name.hasSuffix(".jsonl.zstd") else { continue }
+            if let vals = try? url.resourceValues(forKeys: [.contentModificationDateKey]),
+               let mtime = vals.contentModificationDate,
+               now.timeIntervalSince(mtime) <= 180 {
+                recentFiles.append((mtime, url))
+            }
+        }
+        recentFiles.sort { $0.0 > $1.0 }
+
+        var tasks: [AgyTask] = []
+        for (mtime, url) in recentFiles.prefix(3) {
+            let isHot = now.timeIntervalSince(mtime) <= 20
+            let sessionDir = url.deletingLastPathComponent()
+            let rawProj = sessionDir.deletingLastPathComponent().lastPathComponent
+            let cleanProj = decodeDshProjectName(rawProj)
+            let (thought, action) = url.pathExtension == "jsonl" ? readGenericJSONLTail(url: url) : ("", "")
+            tasks.append(
+                AgyTask(
+                    id: "DSH_\(sessionDir.lastPathComponent)",
+                    source: "DSH",
+                    title: "DeepSeek Harness",
+                    project: cleanProj,
+                    isRunning: isHot,
+                    isBackgroundActive: !isHot,
+                    liveThought: thought.isEmpty ? (isHot ? "Active session running…" : "Recently active") : thought,
+                    liveAction: action,
+                    detailThinking: thought.isEmpty ? "DeepSeek Harness session in \(cleanProj)" : thought,
+                    recentActions: action.isEmpty ? [] : [action]
+                )
+            )
+        }
+        return tasks
+    }
+
+    nonisolated private static func decodeDshProjectName(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+            .replacingOccurrences(of: "~0020", with: " ")
+        if let last = trimmed.split(separator: "-").last, !last.isEmpty {
+            return String(last)
+        }
+        return trimmed.isEmpty ? "Workspace" : trimmed
     }
 
     nonisolated private static func scanRecentJSONLSessions(root: String, source: String, maxAgeSeconds: TimeInterval) -> [AgyTask] {
@@ -346,12 +417,12 @@ final class AntigravityMonitor: ObservableObject {
 
         var tasks: [AgyTask] = []
         for (mtime, url) in recentFiles.prefix(3) {
-            let isHot = now.timeIntervalSince(mtime) <= 15
+            let isHot = now.timeIntervalSince(mtime) <= 20
             let folder = url.deletingLastPathComponent().lastPathComponent
             let (thought, action) = readGenericJSONLTail(url: url)
             tasks.append(
                 AgyTask(
-                    id: "\(source)_\(url.lastPathComponent)",
+                    id: "\(source)_\(url.path)",
                     source: source,
                     title: "\(source) Session",
                     project: folder,

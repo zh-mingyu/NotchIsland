@@ -10,7 +10,7 @@ A **~250 KB** pure-native **Swift 6 + SwiftUI + AppKit** Liquid Glass Dynamic Is
 ## ✨ Highlights
 
 * **🍎 Native Liquid Glass (macOS 26) & Full macOS 14–15 Support**: Uses native `.glassEffect(.regular)` on macOS 26 Tahoe and gracefully adapts to system frosted glass on macOS 14 / 15. Fuses seamlessly with MacBook Pro notches and adapts into a floating pill on external flat displays.
-* **⚡ Live AI Agent Monitor**: Lightweight, read-only local monitoring for active **Antigravity**, **Claude Code**, and **Codex** sessions. Hover any active session to pop out a floating Liquid Glass card on the left showing its latest Chain-of-Thought (CoT) reasoning and recent tool actions.
+* **⚡ Live AI Agent Monitor**: Lightweight, read-only local monitoring for active **Antigravity**, **Claude Code / Desktop**, **Codex**, and **DeepSeek Harness (DSH)** sessions. Hover any active session to pop out a floating Liquid Glass card on the left showing its latest Chain-of-Thought (CoT) reasoning and recent tool actions.
 * **🔒 Privacy-First Collapsed State**: Never leaks task names or sensitive text when collapsed — only a whisper-thin `40 × 3.5 pt` status indicator sits cleanly beneath the menu bar.
 * **📦 File Drop Shelf (5-Column Grid)**: Drag any files, images, or PDFs to the top center to stash them. Renders crisp 2× Retina thumbnails for images and PDFs, supports vertical scroll, drag-out to any app, and right-click path copy.
 * **📋 Multimodal Clipboard History**: Automatically captures copied text, links, RTF, images, and Finder files (`⌘+C` or right-click Copy) for one-click re-copy.
