@@ -15,7 +15,7 @@ cat > "$APP/Contents/Info.plist" << 'EOF'
     <key>CFBundleExecutable</key>
     <string>NotchIsland</string>
     <key>CFBundleIdentifier</key>
-    <string>com.zmy.NotchIsland</string>
+    <string>io.github.zh-mingyu.NotchIsland</string>
     <key>CFBundleName</key>
     <string>NotchIsland</string>
     <key>CFBundleVersion</key>
