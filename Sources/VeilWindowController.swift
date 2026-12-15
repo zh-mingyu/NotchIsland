@@ -310,6 +310,31 @@ final class VeilWindowController {
             rightAnim.timingFunction = timing
             rightCurtain.layer?.add(rightAnim, forKey: "curtainCloseRight")
 
+            // Synchronized GPU pleat & seam relaxation: pleats smoothly unfurl *during* the 0.56s glide (zero sudden pop at the end!)
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            leftPleats.opacity = 0.14
+            rightPleats.opacity = 0.14
+            leftSeam.opacity = 0.0
+            rightSeam.opacity = 0.0
+            CATransaction.commit()
+
+            let pleatRelax = CABasicAnimation(keyPath: "opacity")
+            pleatRelax.fromValue = 0.85
+            pleatRelax.toValue = 0.14
+            pleatRelax.duration = duration
+            pleatRelax.timingFunction = timing
+            leftPleats.add(pleatRelax, forKey: "pleatRelaxL")
+            rightPleats.add(pleatRelax, forKey: "pleatRelaxR")
+
+            let seamFade = CABasicAnimation(keyPath: "opacity")
+            seamFade.fromValue = 0.88
+            seamFade.toValue = 0.0
+            seamFade.duration = duration
+            seamFade.timingFunction = CAMediaTimingFunction(controlPoints: 0.45, 0.0, 0.25, 1.0)
+            leftSeam.add(seamFade, forKey: "seamFadeL")
+            rightSeam.add(seamFade, forKey: "seamFadeR")
+
             rigs.append(ScreenVeilRig(
                 panel: panel,
                 halfWidth: halfW,
@@ -332,22 +357,12 @@ final class VeilWindowController {
             self.state.lockPhase = .sealing
         }
 
-        // 2. Curtains kiss at center: emit vertical optical seal pulse, snap shackle shut with double tactile feedback
+        // 2. Curtains kiss at center: emit vertical optical seal pulse & snap shackle shut with tactile feedback
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.46) { [weak self] in
             guard let self, self.state.isActive else { return }
             self.state.sealPulse = true
             self.state.lockPhase = .locked
             NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-
-            CATransaction.begin()
-            CATransaction.setAnimationDuration(0.38)
-            for rig in self.rigs {
-                rig.leftSeam.opacity = 0.0
-                rig.rightSeam.opacity = 0.0
-                rig.leftPleats.opacity = 0.20
-                rig.rightPleats.opacity = 0.20
-            }
-            CATransaction.commit()
 
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) { [weak self] in
                 self?.state.sealPulse = false
@@ -410,18 +425,30 @@ final class VeilWindowController {
                 let rightEnd = self?.makeDrapeTransform(tx: travel, skew: -skew) ?? CATransform3DMakeTranslation(travel, 0, 0)
 
                 CATransaction.begin()
-                CATransaction.setAnimationDuration(0.16)
-                rig.leftSeam.opacity = 1.0
-                rig.rightSeam.opacity = 1.0
-                rig.leftPleats.opacity = 0.92
-                rig.rightPleats.opacity = 0.92
-                CATransaction.commit()
-
-                CATransaction.begin()
                 CATransaction.setDisableActions(true)
+                rig.leftSeam.opacity = 0.85
+                rig.rightSeam.opacity = 0.85
+                rig.leftPleats.opacity = 0.85
+                rig.rightPleats.opacity = 0.85
                 rig.leftCurtain.layer?.transform = leftEnd
                 rig.rightCurtain.layer?.transform = rightEnd
                 CATransaction.commit()
+
+                let pleatGather = CABasicAnimation(keyPath: "opacity")
+                pleatGather.fromValue = 0.14
+                pleatGather.toValue = 0.85
+                pleatGather.duration = duration
+                pleatGather.timingFunction = timing
+                rig.leftPleats.add(pleatGather, forKey: "pleatGatherL")
+                rig.rightPleats.add(pleatGather, forKey: "pleatGatherR")
+
+                let seamAppear = CABasicAnimation(keyPath: "opacity")
+                seamAppear.fromValue = 0.0
+                seamAppear.toValue = 0.85
+                seamAppear.duration = duration * 0.6
+                seamAppear.timingFunction = timing
+                rig.leftSeam.add(seamAppear, forKey: "seamAppearL")
+                rig.rightSeam.add(seamAppear, forKey: "seamAppearR")
 
                 let leftOpen = CABasicAnimation(keyPath: "transform")
                 leftOpen.fromValue = NSValue(caTransform3D: CATransform3DIdentity)
