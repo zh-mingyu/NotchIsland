@@ -38,6 +38,9 @@ swiftc \
   -target arm64-apple-macosx14.0 \
   -lsqlite3 \
   -framework AppKit \
+  -framework Carbon \
+  -framework IOKit \
+  -framework LocalAuthentication \
   -framework QuartzCore \
   -framework SwiftUI \
   -framework ImageIO \
@@ -50,15 +53,19 @@ swiftc \
   "$DIR/Sources/PieState.swift" \
   "$DIR/Sources/PieWheelView.swift" \
   "$DIR/Sources/PieWindowController.swift" \
+  "$DIR/Sources/VeilState.swift" \
+  "$DIR/Sources/VeilView.swift" \
+  "$DIR/Sources/VeilWindowController.swift" \
   "$DIR/Sources/main.swift" \
   -o "$BIN"
 
 # Sign BEFORE launching so macOS TCC / Accessibility identity matches the running binary
 codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || true
 
-# Kill any previous instance cleanly (including legacy standalone PieGlass)
+# Kill any previous instance cleanly (including legacy standalone prototypes)
 pkill -x NotchIsland 2>/dev/null || true
 pkill -x PieGlass 2>/dev/null || true
+pkill -x VeilGlass 2>/dev/null || true
 sleep 0.3
 
 echo "Launching NotchIsland.app..."

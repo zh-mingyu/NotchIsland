@@ -24,6 +24,7 @@ final class PieState: ObservableObject {
     @Published var isVisible: Bool = false
     @Published var selectedIndex: Int? = nil
     @Published var items: [PieSliceItem] = PieSliceItem.defaults
+    var onVeilLock: (() -> Void)?
 
     func executeSelected() {
         guard let idx = selectedIndex, items.indices.contains(idx) else { return }
@@ -90,10 +91,10 @@ final class PieState: ObservableObject {
             }
 
         case "lock":
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
-            p.arguments = ["displaysleepnow"]
-            try? p.run()
+            // Activate Touch ID Liquid Glass Privacy Veil (keeps display awake)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) { [weak self] in
+                self?.onVeilLock?()
+            }
 
         case "mute":
             let p = Process()

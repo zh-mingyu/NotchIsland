@@ -2,11 +2,11 @@
 
 **Stop `Cmd+Tab`-ing across AI coding sessions just to see if they're done.**
 
-A **~295 KB** pure-native **Swift 6 + SwiftUI + AppKit** Liquid Glass Dynamic Island & Radial Pie Menu for macOS — zero Electron, zero third-party dependencies, privacy-first, built for **macOS 14 / 15 / 26**.
+A **~350 KB** pure-native **Swift 6 + SwiftUI + AppKit** Liquid Glass Dynamic Island, Radial Pie Menu & Touch ID Privacy Veil for macOS — zero Electron, zero third-party dependencies, privacy-first, built for **macOS 14 / 15 / 26**.
 
 [![macOS 14+](https://img.shields.io/badge/macOS-14%20%7C%2015%20%7C%2026-black?logo=apple)](https://github.com/zh-mingyu/NotchIsland/releases)
 [![Swift 6](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)](https://github.com/zh-mingyu/NotchIsland)
-[![Size](https://img.shields.io/badge/Size-~295KB-34C759)](https://github.com/zh-mingyu/NotchIsland/releases)
+[![Size](https://img.shields.io/badge/Size-~350KB-34C759)](https://github.com/zh-mingyu/NotchIsland/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 <p align="center">
@@ -35,7 +35,7 @@ If you work with multiple AI agents on Mac (**Antigravity**, **Claude Code / Des
 3. **Privacy leaks**: always-on HUDs or desktop pets expose your private project names the second someone walks behind you or you share your screen.
 4. **Clunky cross-window file & image transfers**: dragging files across spaces or finding an image you copied 3 minutes ago takes way too many clicks.
 
-**NotchIsland solves all of this — plus instant muscle-memory cursor actions — in one ~295 KB native Swift app.**
+**NotchIsland solves all of this — plus instant muscle-memory cursor actions and a Touch ID Liquid Glass privacy curtain — in one ~350 KB native Swift app.**
 
 ## ✨ Highlights
 
@@ -46,9 +46,11 @@ If you work with multiple AI agents on Mac (**Antigravity**, **Claude Code / Des
 * **📋 Multimodal Clipboard History**: Automatically captures copied text, links, RTF, images, and Finder files (`⌘+C` or right-click Copy) for one-click re-copy.
 * **🖼️ Floating Hover Preview**: Hover any image in the Shelf or Clipboard to view a crisp, non-intrusive Liquid Glass preview on the left.
 
-## 🎯 Cursor-Centered Radial Pie Menu
+## 🎯 Cursor-Centered Radial Pie Menu & Touch ID Privacy Veil
 
 Hold **Right `⌘`** (`0.14s`) or **Middle / Side Mouse Button** anywhere on screen to bloom a double-layered Liquid Glass wheel directly under your cursor. Flick your wrist toward any slice (`Antigravity`, `Terminal`, `Screenshot`, `Lock Mac`, `Mute`, `Downloads`) and release to execute — with crisp trackpad haptic ticks, infinite-distance flick tracking, and a toggle in the menu bar.
+
+* **🛡️ Touch ID Liquid Glass Privacy Veil (`Lock Mac` slice or `⌃⌥Space`)**: Instantly drapes every connected display in a multi-layer Liquid Glass privacy curtain with an Apple StandBy-style clock, keeps your Mac display awake via native `IOKit` power assertions, offers 3 ambient styles (`Frost`, `Obsidian`, `Aurora`), and requires **Touch ID or your Mac password** to unlock.
 
 <p align="center">
   <img src="assets/preview-pie.jpg" alt="NotchIsland Liquid Glass Radial Pie Menu" width="100%" />

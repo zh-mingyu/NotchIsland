@@ -7,8 +7,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let islandState = IslandState()
     private let agyMonitor = AntigravityMonitor()
     private let pieState = PieState()
+    private let veilState = VeilState()
     private var controller: NotchWindowController?
     private var pieController: PieWindowController?
+    private var veilController: VeilWindowController?
     private var pieMenuItem: NSMenuItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -16,6 +18,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.accessory)
 
         controller = NotchWindowController(state: islandState, monitor: agyMonitor)
+        veilController = VeilWindowController(state: veilState)
+        pieState.onVeilLock = { [weak self] in
+            self?.veilController?.present()
+        }
         pieController = PieWindowController(state: pieState)
         setupMenuBar()
     }
@@ -57,6 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         pieToggle.state = pieState.isEnabled ? .on : .off
         menu.addItem(pieToggle)
         pieMenuItem = pieToggle
+        menu.addItem(NSMenuItem(title: "Privacy Veil Lock (⌃⌥Space)", action: #selector(triggerVeilLock), keyEquivalent: ""))
         menu.addItem(NSMenuItem.separator())
         menu.addItem(NSMenuItem(title: "Quit NotchIsland", action: #selector(quitApp), keyEquivalent: "q"))
         item.menu = menu
@@ -73,6 +80,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !pieState.isEnabled {
             pieController?.dismissSilently()
         }
+    }
+
+    @objc private func triggerVeilLock() {
+        veilController?.toggleOrUnlock()
     }
 
     @objc private func togglePin() {
