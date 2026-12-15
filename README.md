@@ -41,11 +41,18 @@ If you work with multiple AI agents on Mac (**Antigravity**, **Claude Code / Des
 
 * **🔒 Invisible & Privacy-First When Idle**: Collapses to a whisper-thin `40 × 3.5 pt` status hairline beneath the menu bar — zero text leaked during screen sharing.
 * **🍎 Native Liquid Glass (macOS 26) & macOS 14–15 Support**: Uses native `.glassEffect(.regular)` on macOS 26 Tahoe and gracefully adapts to system frosted glass on macOS 14 / 15. Looks seamless on both notched MacBooks and external monitors.
-* **🎯 Cursor-Centered Radial Pie Menu**: Hold **Right `⌘`** (0.14s) or **Middle / Side Mouse Button** anywhere on screen to bloom a double-layered Liquid Glass wheel right under your cursor. Flick your wrist toward any slice (`Antigravity`, `Terminal`, `Screenshot`, `Lock Mac`, `Mute`, `Downloads`) and release to execute — with crisp trackpad haptic ticks and a menu bar toggle.
 * **⚡ Live AI Agent Monitor**: Lightweight, read-only local monitoring for active **Antigravity**, **Claude Code / Desktop**, **Codex**, and **DeepSeek Harness (DSH)** sessions. Hover any active session to pop out a floating Liquid Glass card on the left showing its latest Chain-of-Thought (CoT) reasoning and recent tool actions.
 * **📦 File Drop Shelf (5-Column Grid)**: Drag any files, images, or PDFs to the top center to stash them. Renders crisp 2× Retina thumbnails for images and PDFs, supports vertical scroll, drag-out to any app, and right-click path copy.
 * **📋 Multimodal Clipboard History**: Automatically captures copied text, links, RTF, images, and Finder files (`⌘+C` or right-click Copy) for one-click re-copy.
 * **🖼️ Floating Hover Preview**: Hover any image in the Shelf or Clipboard to view a crisp, non-intrusive Liquid Glass preview on the left.
+
+## 🎯 Cursor-Centered Radial Pie Menu
+
+Hold **Right `⌘`** (`0.14s`) or **Middle / Side Mouse Button** anywhere on screen to bloom a double-layered Liquid Glass wheel directly under your cursor. Flick your wrist toward any slice (`Antigravity`, `Terminal`, `Screenshot`, `Lock Mac`, `Mute`, `Downloads`) and release to execute — with crisp trackpad haptic ticks, infinite-distance flick tracking, and a toggle in the menu bar.
+
+<p align="center">
+  <img src="assets/preview-pie.jpg" alt="NotchIsland Liquid Glass Radial Pie Menu" width="100%" />
+</p>
 
 ## 🖥️ Requirements
 
