@@ -216,7 +216,8 @@ final class VeilWindowController {
         state.isActive = true
         state.isCurtainDown = true
         state.isRevealed = false
-        state.isLockedIcon = false
+        state.lockPhase = .open
+        state.sealPulse = false
         state.isAuthenticating = false
         state.isHoveringControls = false
         state.startClock()
@@ -324,15 +325,20 @@ final class VeilWindowController {
             ))
         }
 
-        // Float in the dynamic clock as curtains converge
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) { [weak self] in
+        // 1. Float in the clock card & begin spinning the optical lock ring as curtains converge
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.20) { [weak self] in
             guard let self, self.state.isActive else { return }
             self.state.isRevealed = true
+            self.state.lockPhase = .sealing
         }
 
-        // Gently relax the silk pleats into a subtle sheen & snap lock icon shut as curtains meet
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.48) { [weak self] in
+        // 2. Curtains kiss at center: emit vertical optical seal pulse, snap shackle shut with double tactile feedback
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.46) { [weak self] in
             guard let self, self.state.isActive else { return }
+            self.state.sealPulse = true
+            self.state.lockPhase = .locked
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+
             CATransaction.begin()
             CATransaction.setAnimationDuration(0.38)
             for rig in self.rigs {
@@ -342,8 +348,10 @@ final class VeilWindowController {
                 rig.rightPleats.opacity = 0.20
             }
             CATransaction.commit()
-            self.state.isLockedIcon = true
-            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) { [weak self] in
+                self?.state.sealPulse = false
+            }
         }
     }
 
@@ -378,58 +386,62 @@ final class VeilWindowController {
     private func dismiss() {
         guard state.isActive else { return }
         state.isActive = false
-        state.isLockedIcon = false
-        state.isRevealed = false
-        state.isCurtainDown = false
+        state.lockPhase = .unlocked
         state.isAuthenticating = false
         state.stopClock()
         releaseNoDisplaySleep()
-        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
 
         let closingRigs = rigs
         rigs.removeAll()
 
-        let timing = CAMediaTimingFunction(controlPoints: 0.4, 0.0, 0.2, 1.0)
-        let duration: CFTimeInterval = 0.44
+        // Brief 0.16s emerald unlock beat (shackle lifts & glows green), then sweep curtains 100% off-screen
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { [weak self] in
+            self?.state.isRevealed = false
+            self?.state.isCurtainDown = false
 
-        for rig in closingRigs {
-            let travel = rig.travelDistance
-            let leftEnd = makeDrapeTransform(tx: -travel, skew: drapeSkew)
-            let rightEnd = makeDrapeTransform(tx: travel, skew: -drapeSkew)
+            let timing = CAMediaTimingFunction(controlPoints: 0.4, 0.0, 0.2, 1.0)
+            let duration: CFTimeInterval = 0.44
+            let skew = self?.drapeSkew ?? 0.17
 
-            // Bring silk pleats & glowing edge back to full depth as the curtains part open
-            CATransaction.begin()
-            CATransaction.setAnimationDuration(0.16)
-            rig.leftSeam.opacity = 1.0
-            rig.rightSeam.opacity = 1.0
-            rig.leftPleats.opacity = 0.92
-            rig.rightPleats.opacity = 0.92
-            CATransaction.commit()
-
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            rig.leftCurtain.layer?.transform = leftEnd
-            rig.rightCurtain.layer?.transform = rightEnd
-            CATransaction.commit()
-
-            let leftOpen = CABasicAnimation(keyPath: "transform")
-            leftOpen.fromValue = NSValue(caTransform3D: CATransform3DIdentity)
-            leftOpen.toValue = NSValue(caTransform3D: leftEnd)
-            leftOpen.duration = duration
-            leftOpen.timingFunction = timing
-            rig.leftCurtain.layer?.add(leftOpen, forKey: "curtainOpenLeft")
-
-            let rightOpen = CABasicAnimation(keyPath: "transform")
-            rightOpen.fromValue = NSValue(caTransform3D: CATransform3DIdentity)
-            rightOpen.toValue = NSValue(caTransform3D: rightEnd)
-            rightOpen.duration = duration
-            rightOpen.timingFunction = timing
-            rig.rightCurtain.layer?.add(rightOpen, forKey: "curtainOpenRight")
-        }
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + duration + 0.04) {
             for rig in closingRigs {
-                rig.panel.orderOut(nil)
+                let travel = rig.travelDistance
+                let leftEnd = self?.makeDrapeTransform(tx: -travel, skew: skew) ?? CATransform3DMakeTranslation(-travel, 0, 0)
+                let rightEnd = self?.makeDrapeTransform(tx: travel, skew: -skew) ?? CATransform3DMakeTranslation(travel, 0, 0)
+
+                CATransaction.begin()
+                CATransaction.setAnimationDuration(0.16)
+                rig.leftSeam.opacity = 1.0
+                rig.rightSeam.opacity = 1.0
+                rig.leftPleats.opacity = 0.92
+                rig.rightPleats.opacity = 0.92
+                CATransaction.commit()
+
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                rig.leftCurtain.layer?.transform = leftEnd
+                rig.rightCurtain.layer?.transform = rightEnd
+                CATransaction.commit()
+
+                let leftOpen = CABasicAnimation(keyPath: "transform")
+                leftOpen.fromValue = NSValue(caTransform3D: CATransform3DIdentity)
+                leftOpen.toValue = NSValue(caTransform3D: leftEnd)
+                leftOpen.duration = duration
+                leftOpen.timingFunction = timing
+                rig.leftCurtain.layer?.add(leftOpen, forKey: "curtainOpenLeft")
+
+                let rightOpen = CABasicAnimation(keyPath: "transform")
+                rightOpen.fromValue = NSValue(caTransform3D: CATransform3DIdentity)
+                rightOpen.toValue = NSValue(caTransform3D: rightEnd)
+                rightOpen.duration = duration
+                rightOpen.timingFunction = timing
+                rig.rightCurtain.layer?.add(rightOpen, forKey: "curtainOpenRight")
+            }
+
+            DispatchQueue.main.asyncAfter(deadline: .now() + duration + 0.04) {
+                for rig in closingRigs {
+                    rig.panel.orderOut(nil)
+                }
             }
         }
     }

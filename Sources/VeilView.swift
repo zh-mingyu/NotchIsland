@@ -33,8 +33,119 @@ struct AuroraAmbientLayer: View {
     }
 }
 
-/// Lightweight foreground overlay (Clock Card + Bottom Pill + optional Aurora glow).
-/// The actual left/right frosted glass curtains are pure GPU-composited AppKit layers in VeilWindowController for locked 120Hz ProMotion.
+/// Custom mechanical padlock shackle shape that physically clicks down into the lock body
+struct LockShackleShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        let r = rect.width * 0.5
+        p.move(to: CGPoint(x: rect.minX, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.minX, y: rect.minY + r))
+        p.addArc(
+            center: CGPoint(x: rect.midX, y: rect.minY + r),
+            radius: r,
+            startAngle: .degrees(180),
+            endAngle: .degrees(0),
+            clockwise: false
+        )
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        return p
+    }
+}
+
+/// Precision Swiss-watch / Apple Pay inspired optical Liquid Glass Lock Ring
+struct PrecisionLockEmblem: View {
+    let phase: VeilLockPhase
+    let isDark: Bool
+
+    private var ringProgress: CGFloat {
+        switch phase {
+        case .open: return 0.0
+        case .sealing: return 0.72
+        case .locked, .unlocked: return 1.0
+        }
+    }
+
+    private var isShut: Bool {
+        phase == .locked
+    }
+
+    private var accentColor: Color {
+        switch phase {
+        case .unlocked:
+            return Color(red: 0.20, green: 0.84, blue: 0.48) // Crisp Apple emerald unlock
+        default:
+            return isDark ? Color.white.opacity(0.88) : Color.black.opacity(0.76)
+        }
+    }
+
+    var body: some View {
+        ZStack {
+            // Expanding specular ripple halo right when the shackle snaps shut or unlocks
+            Circle()
+                .stroke(
+                    phase == .unlocked
+                        ? Color(red: 0.20, green: 0.84, blue: 0.48).opacity(0.55)
+                        : (isDark ? Color.white.opacity(0.38) : Color.black.opacity(0.22)),
+                    lineWidth: 1.5
+                )
+                .frame(width: 44, height: 44)
+                .scaleEffect(phase == .locked || phase == .unlocked ? 1.62 : 0.92)
+                .opacity(phase == .locked || phase == .unlocked ? 0.0 : 0.75)
+                .animation(.easeOut(duration: 0.65), value: phase)
+
+            // Base optical glass track
+            Circle()
+                .stroke(isDark ? Color.white.opacity(0.14) : Color.black.opacity(0.10), lineWidth: 1.5)
+                .frame(width: 42, height: 42)
+
+            // Tightening clockwise specular arc
+            Circle()
+                .trim(from: 0, to: ringProgress)
+                .stroke(
+                    accentColor,
+                    style: StrokeStyle(lineWidth: 1.75, lineCap: .round)
+                )
+                .frame(width: 42, height: 42)
+                .rotationEffect(.degrees(-90))
+                .animation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.38), value: phase)
+
+            // Inner frosted micro-orb
+            Circle()
+                .fill(
+                    phase == .unlocked
+                        ? Color(red: 0.20, green: 0.84, blue: 0.48).opacity(0.16)
+                        : (isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.05))
+                )
+                .frame(width: 36, height: 36)
+
+            // Mechanical padlock (shackle physically lifts/clicks down + body micro-recoil)
+            ZStack {
+                LockShackleShape()
+                    .stroke(accentColor, style: StrokeStyle(lineWidth: 1.9, lineCap: .round))
+                    .frame(width: 9.5, height: 8.5)
+                    .offset(x: isShut ? 0 : 1.2, y: isShut ? -4.5 : -7.6)
+                    .rotationEffect(.degrees(isShut ? 0 : -16), anchor: .bottomLeading)
+                    .animation(.spring(response: 0.30, dampingFraction: 0.56), value: isShut)
+
+                RoundedRectangle(cornerRadius: 3.2, style: .continuous)
+                    .fill(accentColor)
+                    .frame(width: 14, height: 10.5)
+                    .overlay(
+                        Circle()
+                            .fill(isDark ? Color.black.opacity(0.65) : Color.white.opacity(0.88))
+                            .frame(width: 2.8, height: 2.8)
+                    )
+                    .offset(y: 4.5)
+            }
+            .scaleEffect(phase == .locked ? 1.0 : (phase == .unlocked ? 1.08 : 0.94))
+            .animation(.spring(response: 0.28, dampingFraction: 0.55), value: phase)
+        }
+        .frame(width: 46, height: 46)
+    }
+}
+
+/// Lightweight foreground overlay (Clock Card + Precision Lock + Vertical Seal Pulse + Bottom Pill).
+/// The actual left/right angled silk-pleated frosted curtains are pure GPU-composited AppKit layers for locked 120Hz ProMotion.
 struct VeilOverlayView: View {
     @ObservedObject var state: VeilState
     let isPrimaryScreen: Bool
@@ -73,6 +184,15 @@ struct VeilOverlayView: View {
         return f.string(from: state.now)
     }
 
+    private var statusLabel: String {
+        if state.isAuthenticating { return "Authenticating…" }
+        switch state.lockPhase {
+        case .open, .sealing: return "Sealing Privacy Veil…"
+        case .locked: return "Click or press any key to unlock"
+        case .unlocked: return "Unlocked"
+        }
+    }
+
     var body: some View {
         ZStack {
             // Optional Aurora ambient glow fades in gently once curtains meet
@@ -83,6 +203,23 @@ struct VeilOverlayView: View {
                     .allowsHitTesting(false)
             }
 
+            // Vertical optical glass seal pulse right where left & right curtains kiss at center
+            LinearGradient(
+                colors: [
+                    Color.clear,
+                    (isDark ? Color.white : Color(red: 0.65, green: 0.80, blue: 1.0)).opacity(0.65),
+                    Color.clear
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(width: state.sealPulse ? 2.5 : 0.5)
+            .blur(radius: state.sealPulse ? 4 : 0)
+            .scaleEffect(y: state.sealPulse ? 1.0 : 0.12)
+            .opacity(state.sealPulse ? 0.92 : 0.0)
+            .animation(.easeOut(duration: 0.32), value: state.sealPulse)
+            .allowsHitTesting(false)
+
             // Full-screen single-click hit area to wake Touch ID / Password
             Color.clear
                 .contentShape(Rectangle())
@@ -91,17 +228,20 @@ struct VeilOverlayView: View {
                 }
 
             if isPrimaryScreen {
-                // Centerpiece: Dynamic Lock + Rolling Numeric Liquid Glass Clock Card
+                // Centerpiece: Precision Optical Lock Ring + Dynamic Rolling Numeric Liquid Glass Clock Card
                 VStack(spacing: 14) {
-                    HStack(spacing: 6) {
-                        Image(systemName: state.isLockedIcon ? "lock.fill" : "lock.open.fill")
-                            .font(.system(size: 13, weight: .semibold))
-                            .scaleEffect(state.isLockedIcon ? 1.0 : 0.86)
-                            .animation(.spring(response: 0.30, dampingFraction: 0.56), value: state.isLockedIcon)
-                        Text(state.isAuthenticating ? "Authenticating…" : (state.isLockedIcon ? "Locked · Click or press any key" : "Securing…"))
+                    VStack(spacing: 8) {
+                        PrecisionLockEmblem(phase: state.lockPhase, isDark: isDark)
+
+                        Text(statusLabel)
                             .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(
+                                state.lockPhase == .unlocked
+                                    ? Color(red: 0.20, green: 0.84, blue: 0.48)
+                                    : (isDark ? .white.opacity(0.56) : .black.opacity(0.46))
+                            )
+                            .animation(.easeInOut(duration: 0.2), value: statusLabel)
                     }
-                    .foregroundColor(isDark ? .white.opacity(0.60) : .black.opacity(0.48))
 
                     HStack(alignment: .firstTextBaseline, spacing: 2) {
                         Text(hourString)
@@ -149,7 +289,7 @@ struct VeilOverlayView: View {
                         .foregroundColor(isDark ? .white.opacity(0.64) : .black.opacity(0.54))
                 }
                 .padding(.horizontal, 52)
-                .padding(.vertical, 34)
+                .padding(.vertical, 32)
                 .adaptiveLiquidGlass(in: RoundedRectangle(cornerRadius: 38, style: .continuous))
                 .shadow(color: .black.opacity(isDark ? 0.25 : 0.08), radius: 30, y: 12)
                 .scaleEffect(state.isRevealed ? 1.0 : 0.92)
