@@ -1,6 +1,8 @@
 # NotchIsland
 
-A **~265 KB** pure-native **Swift 6 + SwiftUI + AppKit** Liquid Glass Dynamic Island for macOS — zero Electron, zero third-party dependencies, privacy-first, built for **macOS 14 / 15 / 26** and the **AI coding workflow**.
+**Stop `Cmd+Tab`-ing across AI coding sessions just to see if they're done.**
+
+A **~265 KB** pure-native **Swift 6 + SwiftUI + AppKit** Liquid Glass Dynamic Island for macOS — zero Electron, zero third-party dependencies, privacy-first, built for **macOS 14 / 15 / 26**.
 
 [![macOS 14+](https://img.shields.io/badge/macOS-14%20%7C%2015%20%7C%2026-black?logo=apple)](https://github.com/zh-mingyu/NotchIsland/releases)
 [![Swift 6](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)](https://github.com/zh-mingyu/NotchIsland)
@@ -24,11 +26,22 @@ A **~265 KB** pure-native **Swift 6 + SwiftUI + AppKit** Liquid Glass Dynamic Is
   </tr>
 </table>
 
+## 💡 Why NotchIsland?
+
+If you work with multiple AI agents on Mac (**Antigravity**, **Claude Code / Desktop**, **Codex**, **DeepSeek Harness**), you probably know these four daily paper cuts:
+
+1. **Endless `Cmd+Tab`-ing** just to check which agent finished, which one got stuck, and what it's currently thinking.
+2. **Menu bar clutter & awkward external monitors**: juggling separate tools for a file shelf, clipboard history, and task monitoring — while most notch utilities feel out of place on flat external displays.
+3. **Privacy leaks**: always-on HUDs or desktop pets expose your private project names the second someone walks behind you or you share your screen.
+4. **Clunky cross-window file & image transfers**: dragging files across spaces or finding an image you copied 3 minutes ago takes way too many clicks.
+
+**NotchIsland solves all four in one ~265 KB native Swift app.**
+
 ## ✨ Highlights
 
-* **🍎 Native Liquid Glass (macOS 26) & Full macOS 14–15 Support**: Uses native `.glassEffect(.regular)` on macOS 26 Tahoe and gracefully adapts to system frosted glass on macOS 14 / 15. Works seamlessly on both MacBook notched displays and external flat monitors.
+* **🔒 Invisible & Privacy-First When Idle**: Collapses to a whisper-thin `40 × 3.5 pt` status hairline beneath the menu bar — zero text leaked during screen sharing.
+* **🍎 Native Liquid Glass (macOS 26) & macOS 14–15 Support**: Uses native `.glassEffect(.regular)` on macOS 26 Tahoe and gracefully adapts to system frosted glass on macOS 14 / 15. Looks seamless on both notched MacBooks and external monitors.
 * **⚡ Live AI Agent Monitor**: Lightweight, read-only local monitoring for active **Antigravity**, **Claude Code / Desktop**, **Codex**, and **DeepSeek Harness (DSH)** sessions. Hover any active session to pop out a floating Liquid Glass card on the left showing its latest Chain-of-Thought (CoT) reasoning and recent tool actions.
-* **🔒 Privacy-First Collapsed State**: Never leaks task names or sensitive text when collapsed — only a whisper-thin `40 × 3.5 pt` status indicator sits cleanly beneath the menu bar.
 * **📦 File Drop Shelf (5-Column Grid)**: Drag any files, images, or PDFs to the top center to stash them. Renders crisp 2× Retina thumbnails for images and PDFs, supports vertical scroll, drag-out to any app, and right-click path copy.
 * **📋 Multimodal Clipboard History**: Automatically captures copied text, links, RTF, images, and Finder files (`⌘+C` or right-click Copy) for one-click re-copy.
 * **🖼️ Floating Hover Preview**: Hover any image in the Shelf or Clipboard to view a crisp, non-intrusive Liquid Glass preview on the left.
