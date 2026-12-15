@@ -170,75 +170,44 @@ struct NotchIslandView: View {
     @ObservedObject var state: IslandState
     @ObservedObject var monitor: AntigravityMonitor
 
-    private var isGlassLight: Bool { !state.hasPhysicalNotch }
-    private var primaryFg: Color { isGlassLight ? .primary : .white }
-    private var secondaryFg: Color { isGlassLight ? .secondary : .white.opacity(0.6) }
-    private var cardFill: Color { isGlassLight ? Color.primary.opacity(0.055) : Color.white.opacity(0.07) }
+    private var primaryFg: Color { .primary }
+    private var secondaryFg: Color { .secondary }
+    private var cardFill: Color { Color.primary.opacity(0.055) }
 
     var body: some View {
         VStack(spacing: 0) {
+            // Unified Liquid Glass design for BOTH MacBook built-in screen & external monitors
             ZStack(alignment: .top) {
-                if state.hasPhysicalNotch {
-                    // MacBook built-in notched screen
-                    NotchShape(bottomRadius: state.isExpanded ? 28 : 13)
-                        .fill(
-                            LinearGradient(
-                                colors: [Color.black, Color(red: 0.06, green: 0.06, blue: 0.08)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                        .overlay(
-                            NotchShape(bottomRadius: state.isExpanded ? 28 : 13)
-                                .stroke(Color.white.opacity(state.isExpanded ? 0.14 : 0.0), lineWidth: 0.8)
-                        )
-                        .frame(
-                            width: state.isExpanded ? 540 : (state.notchWidth + 116),
-                            height: state.isExpanded ? 268 : state.notchHeight
-                        )
-                        .overlay(alignment: .top) {
-                            if state.isExpanded {
-                                expandedContent
-                            } else {
-                                notchedCollapsedWings
-                            }
-                        }
-                        .animation(.spring(response: 0.22, dampingFraction: 0.84), value: state.isExpanded)
-                } else {
-                    // External monitor: Always-on Liquid Glass live status pill + 120Hz GPU-composited expanded island
-                    ZStack(alignment: .top) {
-                        // Privacy-first collapsed state: gentle delayed bloom-in after panel retracts (zero snap!)
-                        let hasRunning = monitor.activeTasks.contains { $0.isRunning }
-                        let hasBg = !monitor.activeTasks.isEmpty
-                        Capsule()
-                            .fill(
-                                hasRunning
-                                    ? Color.green.opacity(0.65)
-                                    : (hasBg ? Color.orange.opacity(0.55) : Color.primary.opacity(0.18))
-                            )
-                            .frame(width: 40, height: 3.5)
-                            .padding(.top, 2)
-                            .scaleEffect(x: state.isExpanded ? 0.35 : 1.0, y: 1.0, anchor: .center)
-                            .opacity(state.isExpanded ? 0 : 1)
-                            .animation(
-                                state.isExpanded
-                                    ? .easeOut(duration: 0.1)
-                                    : .spring(response: 0.28, dampingFraction: 0.82).delay(0.11),
-                                value: state.isExpanded
-                            )
-                            .allowsHitTesting(false)
+                // Privacy-first collapsed state: gentle delayed bloom-in after panel retracts (zero black brick!)
+                let hasRunning = monitor.activeTasks.contains { $0.isRunning }
+                let hasBg = !monitor.activeTasks.isEmpty
+                Capsule()
+                    .fill(
+                        hasRunning
+                            ? Color.green.opacity(0.65)
+                            : (hasBg ? Color.orange.opacity(0.55) : Color.primary.opacity(0.18))
+                    )
+                    .frame(width: 40, height: 3.5)
+                    .padding(.top, 2)
+                    .scaleEffect(x: state.isExpanded ? 0.35 : 1.0, y: 1.0, anchor: .center)
+                    .opacity(state.isExpanded ? 0 : 1)
+                    .animation(
+                        state.isExpanded
+                            ? .easeOut(duration: 0.1)
+                            : .spring(response: 0.28, dampingFraction: 0.82).delay(0.11),
+                        value: state.isExpanded
+                    )
+                    .allowsHitTesting(false)
 
-                        // Expanded Adaptive Liquid Glass Island (macOS 26 native Liquid Glass, macOS 14/15 frosted glass)
-                        expandedContent
-                            .frame(width: 540, height: 262)
-                            .adaptiveLiquidGlass(in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-                            .padding(.top, 4)
-                            .offset(y: state.isExpanded ? 0 : -10)
-                            .opacity(state.isExpanded ? 1 : 0)
-                            .animation(.easeOut(duration: state.isExpanded ? 0.16 : 0.14), value: state.isExpanded)
-                            .allowsHitTesting(state.isExpanded)
-                    }
-                }
+                // Expanded Adaptive Liquid Glass Island (macOS 26 native Liquid Glass, macOS 14/15 frosted glass)
+                expandedContent
+                    .frame(width: 540, height: 262)
+                    .adaptiveLiquidGlass(in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+                    .padding(.top, 4)
+                    .offset(y: state.isExpanded ? 0 : -10)
+                    .opacity(state.isExpanded ? 1 : 0)
+                    .animation(.easeOut(duration: state.isExpanded ? 0.16 : 0.14), value: state.isExpanded)
+                    .allowsHitTesting(state.isExpanded)
             }
             .onDrop(of: [.fileURL], isTargeted: $state.isDropTargeted) { providers in
                 handleDrop(providers: providers)
@@ -380,7 +349,7 @@ struct NotchIslandView: View {
                         .padding(.vertical, 5)
                         .background(
                             Capsule()
-                                .fill(state.activeTab == tab ? (isGlassLight ? Color.primary.opacity(0.11) : Color.white.opacity(0.16)) : Color.clear)
+                                .fill(state.activeTab == tab ? Color.primary.opacity(0.11) : Color.clear)
                         )
                         .foregroundColor(state.activeTab == tab ? primaryFg : secondaryFg)
                     }
@@ -410,7 +379,7 @@ struct NotchIslandView: View {
                 }
                 .buttonStyle(.plain)
             }
-            .padding(.top, state.hasPhysicalNotch ? max(12, state.notchHeight - 16) : 13)
+            .padding(.top, 13)
             .padding(.horizontal, 16)
 
             // Clean 3-tab body: Live Tasks / Shelf / Clipboard (no redundant strip!)

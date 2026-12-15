@@ -124,8 +124,8 @@ final class NotchWindowController {
         }
 
         let x = frame.midX - panelWidth / 2
-        // On external monitor, anchor right below the menu bar (visibleFrame.maxY) with zero wasted gap
-        let topAnchor = state.hasPhysicalNotch ? frame.maxY : screen.visibleFrame.maxY
+        // Always anchor cleanly right below the menu bar / notch (visibleFrame.maxY) on every display
+        let topAnchor = screen.visibleFrame.maxY
         let y = topAnchor - panelHeight
         if panel.frame.origin.x != x || panel.frame.origin.y != y {
             panel.setFrame(NSRect(x: x, y: y, width: panelWidth, height: panelHeight), display: true)
@@ -196,7 +196,7 @@ final class NotchWindowController {
     private func positionPreviewPanel() {
         guard let screen = screenForPointer() else { return }
         let islandLeft = screen.frame.midX - 270
-        let topAnchor = state.hasPhysicalNotch ? screen.frame.maxY : screen.visibleFrame.maxY
+        let topAnchor = screen.visibleFrame.maxY
         let x = max(screen.visibleFrame.minX + 12, islandLeft - previewWidth - 12)
         let y = topAnchor - previewHeight - 4
         previewPanel.setFrame(NSRect(x: x, y: y, width: previewWidth, height: previewHeight), display: true)
@@ -241,18 +241,18 @@ final class NotchWindowController {
         let pt = NSEvent.mouseLocation
         let screenFrame = screen.frame
 
-        let topAnchor = state.hasPhysicalNotch ? screenFrame.maxY : screen.visibleFrame.maxY
+        let topAnchor = screen.visibleFrame.maxY
 
-        // Trigger zone: whisper-thin top-center edge (privacy-first, zero screen obstruction)
+        // Trigger zone: top-center notch/menu-bar area on both built-in MacBook screen & external monitors
         let notchHalfW: CGFloat = state.hasPhysicalNotch ? (state.notchWidth / 2 + 24) : 84
-        let triggerDepth: CGFloat = state.hasPhysicalNotch ? (state.notchHeight + 8) : 14
+        let triggerDepth: CGFloat = 14
         let inNotchZone = abs(pt.x - screenFrame.midX) <= notchHalfW &&
                           pt.y >= (topAnchor - triggerDepth) &&
                           pt.y <= screenFrame.maxY + 2
 
         // Expanded island bounding rect
         let expandedHalfW: CGFloat = 278
-        let expandedH: CGFloat = state.hasPhysicalNotch ? 286 : 276
+        let expandedH: CGFloat = 276
         let inExpandedZone = abs(pt.x - screenFrame.midX) <= expandedHalfW &&
                              pt.y >= (topAnchor - expandedH) &&
                              pt.y <= screenFrame.maxY + 2
