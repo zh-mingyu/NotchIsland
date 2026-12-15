@@ -36,6 +36,43 @@ struct NotchShape: Shape {
     }
 }
 
+struct LegacyVisualEffectBlur: NSViewRepresentable {
+    var material: NSVisualEffectView.Material = .popover
+    var blendingMode: NSVisualEffectView.BlendingMode = .behindWindow
+
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let v = NSVisualEffectView()
+        v.material = material
+        v.blendingMode = blendingMode
+        v.state = .active
+        return v
+    }
+
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
+        nsView.material = material
+        nsView.blendingMode = blendingMode
+        nsView.state = .active
+    }
+}
+
+extension View {
+    /// Uses native macOS 26 Liquid Glass when available, and gracefully falls back to system frosted glass on macOS 14/15.
+    @ViewBuilder
+    func adaptiveLiquidGlass<S: Shape>(in shape: S) -> some View {
+        if #available(macOS 26.0, *) {
+            self.glassEffect(.regular, in: shape)
+        } else {
+            self.background(
+                LegacyVisualEffectBlur(material: .popover, blendingMode: .behindWindow)
+                    .clipShape(shape)
+                    .overlay(
+                        shape.stroke(Color.primary.opacity(0.14), lineWidth: 0.8)
+                    )
+            )
+        }
+    }
+}
+
 struct HoverPreviewCard: View {
     @ObservedObject var state: IslandState
 
@@ -58,7 +95,7 @@ struct HoverPreviewCard: View {
                 }
                 .padding(12)
                 .frame(width: 326, height: 262)
-                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .adaptiveLiquidGlass(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
             } else if let task = state.hoveredTask {
                 VStack(alignment: .leading, spacing: 10) {
                     // Header: Status + Title + Project
@@ -71,7 +108,7 @@ struct HoverPreviewCard: View {
                             .foregroundColor(.primary)
                             .lineLimit(1)
                         Spacer()
-                        Text(task.isRunning ? "运行中" : "后台中")
+                        Text(task.isRunning ? "Running" : "Background")
                             .font(.system(size: 10.5, weight: .medium))
                             .foregroundColor(task.isRunning ? .green : .orange)
                             .padding(.horizontal, 7)
@@ -79,14 +116,14 @@ struct HoverPreviewCard: View {
                             .background(Capsule().fill((task.isRunning ? Color.green : Color.orange).opacity(0.14)))
                     }
 
-                    Text("项目 · \(task.project)")
+                    Text("Workspace · \(task.project)")
                         .font(.system(size: 11))
                         .foregroundColor(.secondary)
 
                     // Recent Tool Actions
                     if !task.recentActions.isEmpty {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("最近执行")
+                            Text("Recent Actions")
                                 .font(.system(size: 10, weight: .semibold))
                                 .foregroundColor(.secondary)
                             ForEach(task.recentActions, id: \.self) { act in
@@ -108,7 +145,7 @@ struct HoverPreviewCard: View {
 
                     // Live Thinking / Latest Output
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("最新思考与进展")
+                        Text("Latest Thinking")
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundColor(.secondary)
                         Text(task.detailThinking.isEmpty ? task.tickerText : task.detailThinking)
@@ -121,7 +158,7 @@ struct HoverPreviewCard: View {
                 }
                 .padding(14)
                 .frame(width: 326, height: 262, alignment: .topLeading)
-                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .adaptiveLiquidGlass(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -191,10 +228,10 @@ struct NotchIslandView: View {
                             )
                             .allowsHitTesting(false)
 
-                        // Expanded Native macOS 26 Liquid Glass Island
+                        // Expanded Adaptive Liquid Glass Island (macOS 26 native Liquid Glass, macOS 14/15 frosted glass)
                         expandedContent
                             .frame(width: 540, height: 262)
-                            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+                            .adaptiveLiquidGlass(in: RoundedRectangle(cornerRadius: 28, style: .continuous))
                             .padding(.top, 4)
                             .offset(y: state.isExpanded ? 0 : -10)
                             .opacity(state.isExpanded ? 1 : 0)
@@ -236,7 +273,7 @@ struct NotchIslandView: View {
 
             VStack(alignment: .leading, spacing: 1.5) {
                 HStack(spacing: 6) {
-                    Text(task?.title ?? "Antigravity 空闲")
+                    Text(task?.title ?? "Idle")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(primaryFg)
                         .lineLimit(1)
@@ -260,7 +297,7 @@ struct NotchIslandView: View {
                     }
                 }
 
-                Text(task?.tickerText ?? "悬停展开 · 拖入文件暂存")
+                Text(task?.tickerText ?? "Hover to expand · Drop files to stash")
                     .font(.system(size: 10.5))
                     .foregroundColor(secondaryFg)
                     .lineLimit(1)
@@ -282,7 +319,7 @@ struct NotchIslandView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 7)
         .frame(width: 326, height: 44)
-        .glassEffect(.regular, in: Capsule())
+        .adaptiveLiquidGlass(in: Capsule())
         .onTapGesture {
             withAnimation(.spring(response: 0.22, dampingFraction: 0.85)) {
                 state.isExpanded = true
@@ -299,7 +336,7 @@ struct NotchIslandView: View {
                 Circle()
                     .fill(runningCount > 0 ? Color.green : (active.isEmpty ? Color.white.opacity(0.35) : Color.orange))
                     .frame(width: 6, height: 6)
-                Text(active.isEmpty ? "空闲" : "\(active.count)")
+                Text(active.isEmpty ? "Idle" : "\(active.count)")
                     .font(.system(size: 10.5, weight: .semibold, design: .rounded).monospacedDigit())
                     .foregroundColor(.white.opacity(0.9))
             }
@@ -363,7 +400,7 @@ struct NotchIslandView: View {
 
                 Button {
                     state.isPinned.toggle()
-                    state.showToast(state.isPinned ? "已固定展开" : "已取消固定")
+                    state.showToast(state.isPinned ? "Pinned" : "Unpinned")
                 } label: {
                     Image(systemName: state.isPinned ? "pin.fill" : "pin")
                         .font(.system(size: 11, weight: .semibold))
@@ -401,10 +438,10 @@ struct NotchIslandView: View {
                     Image(systemName: "waveform.path.ecg")
                         .font(.system(size: 20, weight: .light))
                         .foregroundColor(secondaryFg)
-                    Text("当前没有正在运行的反重力窗口")
+                    Text("No active AI agent sessions")
                         .font(.system(size: 12))
                         .foregroundColor(secondaryFg)
-                    Button("打开 Antigravity") {
+                    Button("Open Antigravity") {
                         monitor.focusAntigravityApp()
                     }
                     .font(.system(size: 11, weight: .medium))
@@ -420,7 +457,7 @@ struct NotchIslandView: View {
                     VStack(spacing: 7) {
                         ForEach(monitor.tasks.prefix(6)) { task in
                             Button {
-                                monitor.focusAntigravityApp()
+                                monitor.focusApp(for: task.source)
                             } label: {
                                 HStack(alignment: .top, spacing: 10) {
                                     Circle()
@@ -430,6 +467,12 @@ struct NotchIslandView: View {
 
                                     VStack(alignment: .leading, spacing: 3) {
                                         HStack(spacing: 6) {
+                                            Text(task.source)
+                                                .font(.system(size: 9, weight: .semibold))
+                                                .foregroundColor(secondaryFg)
+                                                .padding(.horizontal, 5)
+                                                .padding(.vertical, 1.5)
+                                                .background(Capsule().fill(cardFill))
                                             Text(task.title)
                                                 .font(.system(size: 12.5, weight: .semibold))
                                                 .foregroundColor(primaryFg)
@@ -439,7 +482,7 @@ struct NotchIslandView: View {
                                                 .foregroundColor(secondaryFg)
                                                 .lineLimit(1)
                                             Spacer()
-                                            Text(task.isRunning ? "运行中" : "后台中")
+                                            Text(task.isRunning ? "Running" : "Background")
                                                 .font(.system(size: 10, weight: .medium))
                                                 .foregroundColor(task.isRunning ? .green : .orange)
                                         }
@@ -488,7 +531,7 @@ struct NotchIslandView: View {
                     Image(systemName: state.isDropTargeted ? "arrow.down.circle.fill" : "tray.and.arrow.down")
                         .font(.system(size: 20, weight: .light))
                         .foregroundColor(state.isDropTargeted ? .blue : secondaryFg)
-                    Text(state.isDropTargeted ? "松手放入暂存篮" : "把任意文件拖到这里暂存，随时拖去别的窗口")
+                    Text(state.isDropTargeted ? "Release to stash files" : "Drop files here to stash, then drag anywhere")
                         .font(.system(size: 12))
                         .foregroundColor(secondaryFg)
                 }
@@ -572,10 +615,10 @@ struct NotchIslandView: View {
                                 state.revealInFinder(file)
                             }
                             .contextMenu {
-                                Button("复制完整路径") { state.copyPath(file) }
-                                Button("在访达中显示") { state.revealInFinder(file) }
+                                Button("Copy Full Path") { state.copyPath(file) }
+                                Button("Reveal in Finder") { state.revealInFinder(file) }
                                 Divider()
-                                Button("移除") { state.removeFile(file) }
+                                Button("Remove") { state.removeFile(file) }
                             }
                         }
                     }
@@ -584,11 +627,11 @@ struct NotchIslandView: View {
                 }
 
                 HStack {
-                    Text("共 \(state.stashedFiles.count) 项 · 滚轮上下翻页 · 悬停看大图")
+                    Text("\(state.stashedFiles.count) items · Scroll for more · Hover to preview")
                         .font(.system(size: 10))
                         .foregroundColor(secondaryFg)
                     Spacer()
-                    Button("清空") { state.clearFiles() }
+                    Button("Clear") { state.clearFiles() }
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundColor(primaryFg)
                         .buttonStyle(.plain)
@@ -605,7 +648,7 @@ struct NotchIslandView: View {
                     Image(systemName: "doc.on.clipboard")
                         .font(.system(size: 20, weight: .light))
                         .foregroundColor(secondaryFg)
-                    Text("复制过的文字或代码会自动出现在这里，点击即复贴")
+                    Text("Copied text, images & files appear here automatically")
                         .font(.system(size: 12))
                         .foregroundColor(secondaryFg)
                 }
@@ -653,11 +696,11 @@ struct NotchIslandView: View {
                     }
                 }
                 HStack {
-                    Text("点击任意一条立刻复制")
+                    Text("Click any item to copy")
                         .font(.system(size: 10))
                         .foregroundColor(secondaryFg)
                     Spacer()
-                    Button("清空") { state.clearClips() }
+                    Button("Clear") { state.clearClips() }
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundColor(primaryFg)
                         .buttonStyle(.plain)

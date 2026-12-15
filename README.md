@@ -1,25 +1,37 @@
 # NotchIsland
 
-一个纯原生 **Swift 6 + SwiftUI + AppKit** 打造的 **macOS 26 液态玻璃（Liquid Glass）灵动岛** 轻量效率工具（仅 ~240 KB，无 Electron，零后台负担）。
+A **~250 KB** pure-native **Swift 6 + SwiftUI + AppKit** Liquid Glass Dynamic Island for macOS — zero Electron, zero third-party dependencies, privacy-first, built for **macOS 14 / 15 / 26** and the **AI coding workflow**.
 
-## ✨ 核心特性
+[![macOS 14+](https://img.shields.io/badge/macOS-14%20%7C%2015%20%7C%2026-black?logo=apple)](https://github.com/zh-mingyu/NotchIsland/releases)
+[![Swift 6](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)](https://github.com/zh-mingyu/NotchIsland)
+[![Size](https://img.shields.io/badge/Size-~250KB-34C759)](https://github.com/zh-mingyu/NotchIsland/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-* **🍎 原生 macOS 26 液态玻璃 & Q 弹物理动效**：直接调用 macOS 26 `.glassEffect(.regular)` 与 CoreAnimation GPU 弹簧动画，支持 MacBook 刘海屏无缝贴合 & 外接大显示器隐身自适应。
-* **🔒 隐私优先**：收起时彻底隐藏所有任务名称与文字，仅在顶部菜单栏下方保留极细状态光条，旁人路过或投屏不泄露隐私。
-* **📦 文件暂存篮（5 列网格）**：拖入任意文件/图片/PDF 暂存，自动生成 2× Retina 原图与 PDF 首页缩略图，支持直接拖出到任意窗口、右键复制路径。
-* **📋 剪贴板历史**：自动记录文字、链接、富文本、复制的图片与访达文件，一键点击复贴。
-* **🖼️ 左侧液态玻璃大图/详情浮窗**：鼠标悬停在图片或活跃任务上时，左侧 Q 弹浮出高清大图或实时思考详情卡。
-* **⚡ Antigravity 实时任务监控**：低开销只读监听本机 Antigravity 活跃窗口，实时显示运行/后台状态、最近执行动作与思考过程（未安装 Antigravity 时暂存篮与剪贴板照常独立使用）。
+## ✨ Highlights
 
-## 🖥️ 环境要求
+* **🍎 Native Liquid Glass (macOS 26) & Full macOS 14–15 Support**: Uses native `.glassEffect(.regular)` on macOS 26 Tahoe and gracefully adapts to system frosted glass on macOS 14 / 15. Fuses seamlessly with MacBook Pro notches and adapts into a floating pill on external flat displays.
+* **⚡ Live AI Agent Monitor**: Lightweight, read-only local monitoring for active **Antigravity**, **Claude Code**, and **Codex** sessions. Hover any active session to pop out a floating Liquid Glass card on the left showing its latest Chain-of-Thought (CoT) reasoning and recent tool actions.
+* **🔒 Privacy-First Collapsed State**: Never leaks task names or sensitive text when collapsed — only a whisper-thin `40 × 3.5 pt` status indicator sits cleanly beneath the menu bar.
+* **📦 File Drop Shelf (5-Column Grid)**: Drag any files, images, or PDFs to the top center to stash them. Renders crisp 2× Retina thumbnails for images and PDFs, supports vertical scroll, drag-out to any app, and right-click path copy.
+* **📋 Multimodal Clipboard History**: Automatically captures copied text, links, RTF, images, and Finder files (`⌘+C` or right-click Copy) for one-click re-copy.
+* **🖼️ Floating Hover Preview**: Hover any image in the Shelf or Clipboard to view a crisp, non-intrusive Liquid Glass preview on the left.
 
-* Apple Silicon Mac（M1 / M2 / M3 / M4）
-* macOS 26.0 及以上（使用原生 `.glassEffect()` API）
-* Xcode Command Line Tools（用于源码编译）
+## 🖥️ Requirements
 
-## 🚀 快速开始
+* Apple Silicon Mac (M1 / M2 / M3 / M4)
+* **macOS 14.0 or later** (native Liquid Glass on macOS 26+, adaptive frosted glass on macOS 14 / 15)
 
-### 从源码编译运行（推荐，2 秒完成，无 Gatekeeper 拦截）
+## 🚀 Installation
+
+### Option 1: Download Prebuilt App (Recommended)
+1. Download `NotchIsland.zip` from [Releases](https://github.com/zh-mingyu/NotchIsland/releases).
+2. Unzip and drag `NotchIsland.app` into `/Applications`.
+3. Since this is an unsigned indie build, if macOS Gatekeeper warns on first launch, run this once in Terminal:
+   ```bash
+   xattr -cr /Applications/NotchIsland.app && open /Applications/NotchIsland.app
+   ```
+
+### Option 2: Build from Source (2 seconds, no Gatekeeper prompt)
 ```bash
 git clone https://github.com/zh-mingyu/NotchIsland.git
 cd NotchIsland
@@ -27,9 +39,6 @@ chmod +x build_and_run.sh
 ./build_and_run.sh
 ```
 
-### 直接下载 Release 中的 `NotchIsland.zip`
-1. 解压并将 `NotchIsland.app` 拖入「应用程序」文件夹；
-2. 如首次打开提示“无法验证开发者/已损坏”，在终端执行：
-   ```bash
-   xattr -cr /Applications/NotchIsland.app && open /Applications/NotchIsland.app
-   ```
+## 📄 License
+
+[MIT](LICENSE)

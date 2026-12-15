@@ -3,9 +3,9 @@ import AppKit
 import SwiftUI
 
 enum IslandTab: String, CaseIterable, Identifiable {
-    case shelf = "暂存篮"
-    case tasks = "实时动态"
-    case clipboard = "剪贴板"
+    case shelf = "Shelf"
+    case tasks = "Live"
+    case clipboard = "Clipboard"
 
     var id: String { rawValue }
     var icon: String {
@@ -37,9 +37,9 @@ struct ClipItem: Identifiable, Equatable {
             if let img = NSImage(data: data) {
                 let w = Int(img.size.width)
                 let h = Int(img.size.height)
-                return w > 0 && h > 0 ? "图片 (\(w)×\(h))" : "图片"
+                return w > 0 && h > 0 ? "Image (\(w)×\(h))" : "Image"
             }
-            return "图片"
+            return "Image"
         case .file(let u):
             return u.lastPathComponent
         }
@@ -171,12 +171,12 @@ final class IslandState: ObservableObject {
             pb.writeObjects([url as NSURL])
         }
         lastChangeCount = pb.changeCount
-        showToast("已复制到剪贴板")
+        showToast("Copied")
     }
 
     func clearClips() {
         clipHistory.removeAll()
-        showToast("已清空剪贴板历史")
+        showToast("Clipboard cleared")
     }
 
     func addFiles(_ urls: [URL]) {
@@ -189,7 +189,7 @@ final class IslandState: ObservableObject {
         }
         if added > 0 {
             activeTab = .shelf
-            showToast("已暂存 \(added) 个文件")
+            showToast("Stashed \(added) file\(added > 1 ? "s" : "")")
         }
     }
 
@@ -199,7 +199,7 @@ final class IslandState: ObservableObject {
 
     func clearFiles() {
         stashedFiles.removeAll()
-        showToast("已清空暂存篮")
+        showToast("Shelf cleared")
     }
 
     func copyPath(_ file: StashedFile) {
@@ -207,7 +207,7 @@ final class IslandState: ObservableObject {
         pb.clearContents()
         pb.setString(file.url.path, forType: .string)
         lastChangeCount = pb.changeCount
-        showToast("已复制路径")
+        showToast("Path copied")
     }
 
     func revealInFinder(_ file: StashedFile) {

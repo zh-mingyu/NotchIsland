@@ -23,7 +23,7 @@ cat > "$APP/Contents/Info.plist" << 'EOF'
     <key>CFBundleShortVersionString</key>
     <string>1.0</string>
     <key>LSMinimumSystemVersion</key>
-    <string>26.0</string>
+    <string>14.0</string>
     <key>LSUIElement</key>
     <true/>
     <key>NSHighResolutionCapable</key>
@@ -35,7 +35,7 @@ EOF
 echo "Compiling NotchIsland (Swift native arm64)..."
 swiftc \
   -O \
-  -target arm64-apple-macosx26.0 \
+  -target arm64-apple-macosx14.0 \
   -lsqlite3 \
   -framework AppKit \
   -framework QuartzCore \
@@ -55,4 +55,4 @@ pkill -x NotchIsland 2>/dev/null || true
 
 echo "Launching NotchIsland.app..."
 open "$APP"
-echo "✅ NotchIsland 已启动！把鼠标移到 MacBook 刘海处即可丝滑展开。"
+echo "✅ NotchIsland is running! Hover the top-center of your screen to expand."

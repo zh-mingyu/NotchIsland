@@ -56,6 +56,7 @@ struct StashedFile: Identifiable, Equatable {
 
 struct AgyTask: Identifiable, Equatable, Sendable {
     let id: String
+    let source: String // "AGY", "Claude", "Codex"
     let title: String
     let project: String
     let isRunning: Bool
@@ -70,7 +71,7 @@ struct AgyTask: Identifiable, Equatable, Sendable {
     var tickerText: String {
         if !liveAction.isEmpty { return liveAction }
         if !liveThought.isEmpty { return liveThought }
-        return isRunning ? "正在处理任务…" : (isBackgroundActive ? "后台任务运行中…" : "等待新指令")
+        return isRunning ? "Working…" : (isBackgroundActive ? "Running in background…" : "Idle")
     }
 }
 
@@ -103,23 +104,38 @@ final class AntigravityMonitor: ObservableObject {
 
     func poll() {
         Task.detached(priority: .utility) {
-            guard let fetched = Self.fetchFromSQLite() else { return }
+            let agyTasks = Self.fetchFromSQLite()
+            let claudeTasks = Self.fetchClaudeCodeTasks()
+            let codexTasks = Self.fetchCodexTasks()
             await MainActor.run { [weak self] in
-                if let self, self.tasks != fetched {
-                    self.tasks = fetched
+                guard let self else { return }
+                // Keep existing AGY tasks if SQLite hit a transient lock
+                let existingAgy = self.tasks.filter { $0.source == "AGY" }
+                let combined = (agyTasks ?? existingAgy) + claudeTasks + codexTasks
+                if self.tasks != combined {
+                    self.tasks = combined
                 }
             }
         }
     }
 
-    func focusAntigravityApp() {
+    func focusApp(for source: String = "AGY") {
+        let keyword: String
+        switch source {
+        case "Claude", "Codex": keyword = "terminal"
+        default: keyword = "antigravity"
+        }
         if let app = NSWorkspace.shared.runningApplications.first(where: {
-            ($0.localizedName ?? "").lowercased().contains("antigravity")
+            ($0.localizedName ?? "").lowercased().contains(keyword)
         }) {
             app.activate(options: [.activateAllWindows])
-        } else {
+        } else if source == "AGY" {
             NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications/Antigravity.app"))
         }
+    }
+
+    func focusAntigravityApp() {
+        focusApp(for: "AGY")
     }
 
     /// Returns nil on transient SQLite lock/error so UI never flashes blank
@@ -176,6 +192,7 @@ final class AntigravityMonitor: ObservableObject {
                 results.append(
                     AgyTask(
                         id: cid,
+                        source: "AGY",
                         title: title,
                         project: project,
                         isRunning: isRunning,
@@ -266,7 +283,7 @@ final class AntigravityMonitor: ObservableObject {
                 }
             }
         }
-        let firstAction = recentActions.first.map { "执行：\($0)" } ?? ""
+        let firstAction = recentActions.first.map { "Running: \($0)" } ?? ""
         return (latestThought, firstAction, detailThinking, recentActions)
     }
 
@@ -294,6 +311,88 @@ final class AntigravityMonitor: ObservableObject {
         return stripped.count > 90 ? String(stripped.prefix(90)) + "…" : stripped
     }
 
+    /// Lightweight read-only scanner for recently active Claude Code local sessions (~/.claude/projects)
+    nonisolated private static func fetchClaudeCodeTasks() -> [AgyTask] {
+        let root = (NSHomeDirectory() as NSString).appendingPathComponent(".claude/projects")
+        return scanRecentJSONLSessions(root: root, source: "Claude", maxAgeSeconds: 90)
+    }
+
+    /// Lightweight read-only scanner for recently active Codex CLI local sessions (~/.codex/sessions)
+    nonisolated private static func fetchCodexTasks() -> [AgyTask] {
+        let root = (NSHomeDirectory() as NSString).appendingPathComponent(".codex/sessions")
+        return scanRecentJSONLSessions(root: root, source: "Codex", maxAgeSeconds: 90)
+    }
+
+    nonisolated private static func scanRecentJSONLSessions(root: String, source: String, maxAgeSeconds: TimeInterval) -> [AgyTask] {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: root),
+              let enumerator = fm.enumerator(
+                  at: URL(fileURLWithPath: root),
+                  includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey],
+                  options: [.skipsHiddenFiles]
+              ) else { return [] }
+
+        let now = Date()
+        var recentFiles: [(Date, URL)] = []
+        for case let url as URL in enumerator {
+            guard url.pathExtension == "jsonl" else { continue }
+            if let vals = try? url.resourceValues(forKeys: [.contentModificationDateKey]),
+               let mtime = vals.contentModificationDate,
+               now.timeIntervalSince(mtime) <= maxAgeSeconds {
+                recentFiles.append((mtime, url))
+            }
+        }
+        recentFiles.sort { $0.0 > $1.0 }
+
+        var tasks: [AgyTask] = []
+        for (mtime, url) in recentFiles.prefix(3) {
+            let isHot = now.timeIntervalSince(mtime) <= 15
+            let folder = url.deletingLastPathComponent().lastPathComponent
+            let (thought, action) = readGenericJSONLTail(url: url)
+            tasks.append(
+                AgyTask(
+                    id: "\(source)_\(url.lastPathComponent)",
+                    source: source,
+                    title: "\(source) Session",
+                    project: folder,
+                    isRunning: isHot,
+                    isBackgroundActive: !isHot,
+                    liveThought: thought,
+                    liveAction: action,
+                    detailThinking: thought,
+                    recentActions: action.isEmpty ? [] : [action]
+                )
+            )
+        }
+        return tasks
+    }
+
+    nonisolated private static func readGenericJSONLTail(url: URL) -> (String, String) {
+        guard let fh = FileHandle(forReadingAtPath: url.path) else { return ("", "") }
+        defer { try? fh.close() }
+        let sz = fh.seekToEndOfFile()
+        fh.seek(toFileOffset: sz - min(sz, 16_384))
+        guard let chunk = String(data: fh.readDataToEndOfFile(), encoding: .utf8) else { return ("", "") }
+
+        for raw in chunk.components(separatedBy: "\n").reversed() {
+            let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard line.hasPrefix("{"), let d = line.data(using: .utf8),
+                  let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { continue }
+            if let msg = obj["message"] as? [String: Any], let content = msg["content"] as? String {
+                let c = cleanOneLine(content)
+                if !c.isEmpty { return (c, "") }
+            }
+            if let content = obj["content"] as? String {
+                let c = cleanOneLine(content)
+                if !c.isEmpty { return (c, "") }
+            }
+            if let tool = obj["tool_name"] as? String ?? obj["name"] as? String, !tool.isEmpty {
+                return ("", "Tool: \(tool)")
+            }
+        }
+        return ("", "")
+    }
+
     nonisolated private static func colText(_ stmt: OpaquePointer, _ idx: Int32) -> String {
         guard let cstr = sqlite3_column_text(stmt, idx) else { return "" }
         return String(cString: cstr)
@@ -304,9 +403,9 @@ final class AntigravityMonitor: ObservableObject {
               let arr = try? JSONSerialization.jsonObject(with: data) as? [String],
               let first = arr.first,
               let url = URL(string: first) else {
-            return "工作区"
+            return "Workspace"
         }
         let name = url.lastPathComponent
-        return name.isEmpty ? "工作区" : name
+        return name.isEmpty ? "Workspace" : name
     }
 }
