@@ -31,6 +31,7 @@ private func veilHotKeyHandler(
 private struct ScreenVeilRig {
     let panel: VeilPanel
     let halfWidth: CGFloat
+    let travelDistance: CGFloat
     let leftCurtain: NSVisualEffectView
     let rightCurtain: NSVisualEffectView
     let leftTint: CALayer
@@ -288,7 +289,8 @@ final class VeilWindowController {
             // Locked 120Hz GPU CoreAnimation: angled theater curtains (/   \) sweep inward & settle vertically
             let timing = CAMediaTimingFunction(controlPoints: 0.19, 1.0, 0.22, 1.0)
             let duration: CFTimeInterval = 0.56
-            let travel = halfW + 140
+            // Generous travel distance accounting for drapeSkew overhang at top corners so curtains clear the screen 100%
+            let travel = halfW + ceil(drapeSkew * size.height * 0.6) + 120
 
             let leftStart = makeDrapeTransform(tx: -travel, skew: drapeSkew)
             let rightStart = makeDrapeTransform(tx: travel, skew: -drapeSkew)
@@ -310,6 +312,7 @@ final class VeilWindowController {
             rigs.append(ScreenVeilRig(
                 panel: panel,
                 halfWidth: halfW,
+                travelDistance: travel,
                 leftCurtain: leftCurtain,
                 rightCurtain: rightCurtain,
                 leftTint: leftTint,
@@ -390,7 +393,7 @@ final class VeilWindowController {
         let duration: CFTimeInterval = 0.44
 
         for rig in closingRigs {
-            let travel = rig.halfWidth + 140
+            let travel = rig.travelDistance
             let leftEnd = makeDrapeTransform(tx: -travel, skew: drapeSkew)
             let rightEnd = makeDrapeTransform(tx: travel, skew: -drapeSkew)
 
