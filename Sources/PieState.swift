@@ -11,7 +11,7 @@ struct PieSliceItem: Identifiable, Equatable {
     static let defaults: [PieSliceItem] = [
         PieSliceItem(id: "antigravity", title: "Antigravity", icon: "sparkles", tint: .blue),
         PieSliceItem(id: "terminal", title: "Terminal", icon: "terminal", tint: .purple),
-        PieSliceItem(id: "screenshot", title: "Screenshot", icon: "camera.viewfinder", tint: .orange),
+        PieSliceItem(id: "sleep", title: "Sleep", icon: "moon.fill", tint: .indigo),
         PieSliceItem(id: "lock", title: "Lock Mac", icon: "lock.fill", tint: .red),
         PieSliceItem(id: "mute", title: "Mute", icon: "speaker.slash.fill", tint: .pink),
         PieSliceItem(id: "downloads", title: "Downloads", icon: "arrow.down.circle.fill", tint: .green)
@@ -54,41 +54,12 @@ final class PieState: ObservableObject {
                 NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Utilities/Terminal.app"))
             }
 
-        case "screenshot":
-            // Wait briefly so the pie wheel fully fades out before the crosshair appears,
-            // then capture interactively and write PNG + TIFF directly to macOS general clipboard.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
-                let tmpPath = NSTemporaryDirectory() + "notchisland-shot-\(UUID().uuidString).png"
-                DispatchQueue.global(qos: .userInitiated).async {
-                    let p = Process()
-                    p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-                    p.arguments = ["-i", "-t", "png", tmpPath]
-                    do {
-                        try p.run()
-                        p.waitUntilExit()
-                    } catch {
-                        return
-                    }
-
-                    guard FileManager.default.fileExists(atPath: tmpPath),
-                          let pngData = try? Data(contentsOf: URL(fileURLWithPath: tmpPath)),
-                          !pngData.isEmpty else {
-                        try? FileManager.default.removeItem(atPath: tmpPath)
-                        return
-                    }
-                    try? FileManager.default.removeItem(atPath: tmpPath)
-
-                    DispatchQueue.main.async {
-                        let pb = NSPasteboard.general
-                        pb.clearContents()
-                        pb.setData(pngData, forType: .png)
-                        if let img = NSImage(data: pngData), let tiff = img.tiffRepresentation {
-                            pb.setData(tiff, forType: .tiff)
-                        }
-                        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
-                    }
-                }
-            }
+        case "sleep":
+            // Instantly put display to sleep
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
+            p.arguments = ["displaysleepnow"]
+            try? p.run()
 
         case "lock":
             // Activate Touch ID Liquid Glass Privacy Veil (keeps display awake)

@@ -48,13 +48,22 @@ If you work with multiple AI agents on Mac (**Antigravity**, **Claude Code / Des
 
 ## 🎯 Cursor-Centered Radial Pie Menu & Touch ID Privacy Veil
 
-Hold **Right `⌘`** (`0.14s`) or **Middle / Side Mouse Button** anywhere on screen to bloom a double-layered Liquid Glass wheel directly under your cursor. Flick your wrist toward any slice (`Antigravity`, `Terminal`, `Screenshot`, `Lock Mac`, `Mute`, `Downloads`) and release to execute — with crisp trackpad haptic ticks, infinite-distance flick tracking, and a toggle in the menu bar.
+Hold **Right `⌘`** (`0.14s`) or **Middle / Side Mouse Button** anywhere on screen to bloom a double-layered Liquid Glass wheel directly under your cursor. Flick your wrist toward any slice (`Antigravity`, `Terminal`, `Sleep`, `Lock Mac`, `Mute`, `Downloads`) and release to execute — with crisp trackpad haptic ticks, infinite-distance flick tracking, and a toggle in the menu bar.
 
-* **🛡️ Touch ID Liquid Glass Privacy Veil (`Lock Mac` slice or `⌃⌥Space`)**: Instantly drapes every connected display in a multi-layer Liquid Glass privacy curtain with an Apple StandBy-style clock, keeps your Mac display awake via native `IOKit` power assertions, offers 3 ambient styles (`Frost`, `Obsidian`, `Aurora`), and requires **Touch ID or your Mac password** to unlock.
+* **🛡️ Touch ID Liquid Glass Privacy Veil (`Lock Mac` slice or `⌃⌥Space`)**: Sweeps two GPU-composited **120Hz ProMotion** Liquid Glass curtains smoothly inward from both sides across every connected display, floats an Apple StandBy-style dynamic rolling clock, snaps the lock badge shut with haptic feedback, keeps your Mac display awake via native `IOKit` power assertions, offers 3 ambient styles (`Frost`, `Obsidian`, `Aurora`), and requires **Touch ID or your Mac password** (woken by any click or keypress) to part the curtains open again.
 
-<p align="center">
-  <img src="assets/preview-pie.jpg" alt="NotchIsland Liquid Glass Radial Pie Menu" width="100%" />
-</p>
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="assets/preview-pie.jpg" alt="NotchIsland Liquid Glass Radial Pie Menu" width="100%" /><br/>
+      <sub><b>Radial Pie Menu</b> · Hold Right ⌘ or Middle Click & Flick</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="assets/preview-veil.jpg" alt="NotchIsland Touch ID Liquid Glass Privacy Veil" width="100%" /><br/>
+      <sub><b>Touch ID Privacy Veil</b> · 120Hz Side-Closing Glass Curtain & Keep-Awake Clock</sub>
+    </td>
+  </tr>
+</table>
 
 ## 🖥️ Requirements
 
