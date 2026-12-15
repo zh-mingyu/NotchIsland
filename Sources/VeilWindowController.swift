@@ -27,7 +27,7 @@ private func veilHotKeyHandler(
     return noErr
 }
 
-/// Holds one screen's panel + its two GPU-accelerated left/right frosted curtain panels
+/// Holds one screen's panel + its two GPU-accelerated angled silk-pleated Liquid Glass curtain halves
 private struct ScreenVeilRig {
     let panel: VeilPanel
     let halfWidth: CGFloat
@@ -35,6 +35,8 @@ private struct ScreenVeilRig {
     let rightCurtain: NSVisualEffectView
     let leftTint: CALayer
     let rightTint: CALayer
+    let leftPleats: CAGradientLayer
+    let rightPleats: CAGradientLayer
     let leftSeam: CALayer
     let rightSeam: CALayer
 }
@@ -49,6 +51,9 @@ final class VeilWindowController {
     private var sleepAssertionID: IOPMAssertionID = 0
     private var hasSleepAssertion: Bool = false
     private var styleCancellable: AnyCancellable?
+
+    private let overdrawMargin: CGFloat = 240
+    private let drapeSkew: CGFloat = 0.17 // ~9.6 deg theater curtain drape angle (/   \)
 
     init(state: VeilState) {
         self.state = state
@@ -119,7 +124,15 @@ final class VeilWindowController {
         }
     }
 
-    private func makeCurtainHalf(frame: NSRect, seamOnRight: Bool, style: VeilStyle) -> (NSVisualEffectView, CALayer, CALayer) {
+    /// Builds a GPU transform combining horizontal translation + theater curtain drape skew (/ or \)
+    private func makeDrapeTransform(tx: CGFloat, skew: CGFloat) -> CATransform3D {
+        var t = CATransform3DIdentity
+        t.m21 = skew
+        t.m41 = tx
+        return t
+    }
+
+    private func makeCurtainHalf(frame: NSRect, seamOnRight: Bool, style: VeilStyle) -> (NSVisualEffectView, CALayer, CAGradientLayer, CALayer) {
         let blur = NSVisualEffectView(frame: frame)
         blur.material = .fullScreenUI
         blur.blendingMode = .behindWindow
@@ -130,36 +143,60 @@ final class VeilWindowController {
         tint.frame = CGRect(origin: .zero, size: frame.size)
         blur.layer?.addSublayer(tint)
 
+        // Multi-fold vertical silk-glass pleat shimmer (100% GPU CAGradientLayer, zero CPU cost)
+        let pleats = CAGradientLayer()
+        pleats.frame = CGRect(origin: .zero, size: frame.size)
+        pleats.startPoint = CGPoint(x: 0.0, y: 0.5)
+        pleats.endPoint = CGPoint(x: 1.0, y: 0.5)
+        pleats.locations = [0.0, 0.10, 0.21, 0.33, 0.46, 0.58, 0.70, 0.81, 0.91, 0.97, 1.0]
+        pleats.opacity = 0.92
+        blur.layer?.addSublayer(pleats)
+
+        // Crisp luminous inner glass edge along the meeting seam
         let seam = CALayer()
         seam.frame = CGRect(
-            x: seamOnRight ? frame.width - 1.5 : 0,
+            x: seamOnRight ? frame.width - 2.0 : 0,
             y: 0,
-            width: 1.5,
+            width: 2.0,
             height: frame.height
         )
         blur.layer?.addSublayer(seam)
 
-        applyStyle(style, to: blur, tint: tint, seam: seam)
-        return (blur, tint, seam)
+        applyStyle(style, to: blur, tint: tint, pleats: pleats, seam: seam)
+        return (blur, tint, pleats, seam)
     }
 
-    private func applyStyle(_ style: VeilStyle, to blur: NSVisualEffectView, tint: CALayer, seam: CALayer) {
+    private func applyStyle(_ style: VeilStyle, to blur: NSVisualEffectView, tint: CALayer, pleats: CAGradientLayer, seam: CALayer) {
         switch style {
         case .frostedLight:
             blur.appearance = NSAppearance(named: .vibrantLight)
             blur.material = .fullScreenUI
-            tint.backgroundColor = NSColor(white: 1.0, alpha: 0.54).cgColor
-            seam.backgroundColor = NSColor(white: 1.0, alpha: 0.70).cgColor
+            tint.backgroundColor = NSColor(white: 1.0, alpha: 0.50).cgColor
+            let hi = NSColor(white: 1.0, alpha: 0.52).cgColor
+            let mid = NSColor(white: 0.90, alpha: 0.08).cgColor
+            let sh = NSColor(red: 0.62, green: 0.68, blue: 0.78, alpha: 0.26).cgColor
+            pleats.colors = [mid, sh, hi, sh, hi, mid, sh, hi, sh, hi, mid]
+            seam.backgroundColor = NSColor(white: 1.0, alpha: 0.78).cgColor
+
         case .obsidian:
             blur.appearance = NSAppearance(named: .vibrantDark)
             blur.material = .fullScreenUI
-            tint.backgroundColor = NSColor(white: 0.0, alpha: 0.56).cgColor
-            seam.backgroundColor = NSColor(white: 1.0, alpha: 0.22).cgColor
+            tint.backgroundColor = NSColor(white: 0.0, alpha: 0.54).cgColor
+            let hi = NSColor(white: 1.0, alpha: 0.16).cgColor
+            let mid = NSColor(white: 0.15, alpha: 0.04).cgColor
+            let sh = NSColor(white: 0.0, alpha: 0.44).cgColor
+            pleats.colors = [mid, sh, hi, sh, hi, mid, sh, hi, sh, hi, mid]
+            seam.backgroundColor = NSColor(white: 1.0, alpha: 0.28).cgColor
+
         case .aurora:
             blur.appearance = NSAppearance(named: .vibrantDark)
             blur.material = .fullScreenUI
-            tint.backgroundColor = NSColor(red: 0.06, green: 0.07, blue: 0.13, alpha: 0.62).cgColor
-            seam.backgroundColor = NSColor(red: 0.55, green: 0.72, blue: 1.0, alpha: 0.30).cgColor
+            tint.backgroundColor = NSColor(red: 0.05, green: 0.07, blue: 0.14, alpha: 0.60).cgColor
+            let hi = NSColor(red: 0.62, green: 0.78, blue: 1.0, alpha: 0.22).cgColor
+            let mid = NSColor(red: 0.25, green: 0.30, blue: 0.52, alpha: 0.06).cgColor
+            let sh = NSColor(red: 0.02, green: 0.03, blue: 0.08, alpha: 0.45).cgColor
+            pleats.colors = [mid, sh, hi, sh, hi, mid, sh, hi, sh, hi, mid]
+            seam.backgroundColor = NSColor(red: 0.60, green: 0.78, blue: 1.0, alpha: 0.38).cgColor
         }
     }
 
@@ -167,8 +204,8 @@ final class VeilWindowController {
         CATransaction.begin()
         CATransaction.setAnimationDuration(0.28)
         for rig in rigs {
-            applyStyle(style, to: rig.leftCurtain, tint: rig.leftTint, seam: rig.leftSeam)
-            applyStyle(style, to: rig.rightCurtain, tint: rig.rightTint, seam: rig.rightSeam)
+            applyStyle(style, to: rig.leftCurtain, tint: rig.leftTint, pleats: rig.leftPleats, seam: rig.leftSeam)
+            applyStyle(style, to: rig.rightCurtain, tint: rig.rightTint, pleats: rig.rightPleats, seam: rig.rightSeam)
         }
         CATransaction.commit()
     }
@@ -216,21 +253,21 @@ final class VeilWindowController {
             root.layer?.backgroundColor = NSColor.clear.cgColor
             root.layer?.masksToBounds = true
 
-            // Left & right GPU-composited Liquid Glass curtain halves
-            let (leftCurtain, leftTint, leftSeam) = makeCurtainHalf(
-                frame: NSRect(x: 0, y: 0, width: halfW, height: size.height),
+            // Overdraw outer edges by 240pt so angled drape skew never exposes screen corners
+            let (leftCurtain, leftTint, leftPleats, leftSeam) = makeCurtainHalf(
+                frame: NSRect(x: -overdrawMargin, y: 0, width: halfW + overdrawMargin, height: size.height),
                 seamOnRight: true,
                 style: state.style
             )
-            let (rightCurtain, rightTint, rightSeam) = makeCurtainHalf(
-                frame: NSRect(x: halfW, y: 0, width: size.width - halfW, height: size.height),
+            let (rightCurtain, rightTint, rightPleats, rightSeam) = makeCurtainHalf(
+                frame: NSRect(x: halfW, y: 0, width: (size.width - halfW) + overdrawMargin, height: size.height),
                 seamOnRight: false,
                 style: state.style
             )
             root.addSubview(leftCurtain)
             root.addSubview(rightCurtain)
 
-            // Lightweight SwiftUI foreground (clock card + bottom pill)
+            // Lightweight SwiftUI foreground (dynamic clock card + bottom pill)
             let overlayView = VeilOverlayView(state: state, isPrimaryScreen: isPrimary) { [weak self] in
                 self?.requestUnlock()
             }
@@ -248,20 +285,24 @@ final class VeilWindowController {
                 NSApp.activate(ignoringOtherApps: true)
             }
 
-            // Locked 120Hz GPU CoreAnimation: sweep left & right curtains inward to meet seamlessly at center!
-            let timing = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
-            let duration: CFTimeInterval = 0.42
+            // Locked 120Hz GPU CoreAnimation: angled theater curtains (/   \) sweep inward & settle vertically
+            let timing = CAMediaTimingFunction(controlPoints: 0.19, 1.0, 0.22, 1.0)
+            let duration: CFTimeInterval = 0.56
+            let travel = halfW + 140
 
-            let leftAnim = CABasicAnimation(keyPath: "transform.translation.x")
-            leftAnim.fromValue = -halfW
-            leftAnim.toValue = 0.0
+            let leftStart = makeDrapeTransform(tx: -travel, skew: drapeSkew)
+            let rightStart = makeDrapeTransform(tx: travel, skew: -drapeSkew)
+
+            let leftAnim = CABasicAnimation(keyPath: "transform")
+            leftAnim.fromValue = NSValue(caTransform3D: leftStart)
+            leftAnim.toValue = NSValue(caTransform3D: CATransform3DIdentity)
             leftAnim.duration = duration
             leftAnim.timingFunction = timing
             leftCurtain.layer?.add(leftAnim, forKey: "curtainCloseLeft")
 
-            let rightAnim = CABasicAnimation(keyPath: "transform.translation.x")
-            rightAnim.fromValue = halfW
-            rightAnim.toValue = 0.0
+            let rightAnim = CABasicAnimation(keyPath: "transform")
+            rightAnim.fromValue = NSValue(caTransform3D: rightStart)
+            rightAnim.toValue = NSValue(caTransform3D: CATransform3DIdentity)
             rightAnim.duration = duration
             rightAnim.timingFunction = timing
             rightCurtain.layer?.add(rightAnim, forKey: "curtainCloseRight")
@@ -273,24 +314,29 @@ final class VeilWindowController {
                 rightCurtain: rightCurtain,
                 leftTint: leftTint,
                 rightTint: rightTint,
+                leftPleats: leftPleats,
+                rightPleats: rightPleats,
                 leftSeam: leftSeam,
                 rightSeam: rightSeam
             ))
         }
 
-        // Fade out the center seam right after both halves meet, and float in the dynamic clock
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) { [weak self] in
+        // Float in the dynamic clock as curtains converge
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) { [weak self] in
             guard let self, self.state.isActive else { return }
             self.state.isRevealed = true
         }
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.40) { [weak self] in
+        // Gently relax the silk pleats into a subtle sheen & snap lock icon shut as curtains meet
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.48) { [weak self] in
             guard let self, self.state.isActive else { return }
             CATransaction.begin()
-            CATransaction.setAnimationDuration(0.20)
+            CATransaction.setAnimationDuration(0.38)
             for rig in self.rigs {
                 rig.leftSeam.opacity = 0.0
                 rig.rightSeam.opacity = 0.0
+                rig.leftPleats.opacity = 0.20
+                rig.rightPleats.opacity = 0.20
             }
             CATransaction.commit()
             self.state.isLockedIcon = true
@@ -341,35 +387,44 @@ final class VeilWindowController {
         rigs.removeAll()
 
         let timing = CAMediaTimingFunction(controlPoints: 0.4, 0.0, 0.2, 1.0)
-        let duration: CFTimeInterval = 0.36
+        let duration: CFTimeInterval = 0.44
 
         for rig in closingRigs {
+            let travel = rig.halfWidth + 140
+            let leftEnd = makeDrapeTransform(tx: -travel, skew: drapeSkew)
+            let rightEnd = makeDrapeTransform(tx: travel, skew: -drapeSkew)
+
+            // Bring silk pleats & glowing edge back to full depth as the curtains part open
+            CATransaction.begin()
+            CATransaction.setAnimationDuration(0.16)
             rig.leftSeam.opacity = 1.0
             rig.rightSeam.opacity = 1.0
-
-            // Commit final off-screen transform so there is zero snap-back at animation end
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            rig.leftCurtain.layer?.transform = CATransform3DMakeTranslation(-rig.halfWidth, 0, 0)
-            rig.rightCurtain.layer?.transform = CATransform3DMakeTranslation(rig.halfWidth, 0, 0)
+            rig.leftPleats.opacity = 0.92
+            rig.rightPleats.opacity = 0.92
             CATransaction.commit()
 
-            let leftOpen = CABasicAnimation(keyPath: "transform.translation.x")
-            leftOpen.fromValue = 0.0
-            leftOpen.toValue = -rig.halfWidth
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            rig.leftCurtain.layer?.transform = leftEnd
+            rig.rightCurtain.layer?.transform = rightEnd
+            CATransaction.commit()
+
+            let leftOpen = CABasicAnimation(keyPath: "transform")
+            leftOpen.fromValue = NSValue(caTransform3D: CATransform3DIdentity)
+            leftOpen.toValue = NSValue(caTransform3D: leftEnd)
             leftOpen.duration = duration
             leftOpen.timingFunction = timing
             rig.leftCurtain.layer?.add(leftOpen, forKey: "curtainOpenLeft")
 
-            let rightOpen = CABasicAnimation(keyPath: "transform.translation.x")
-            rightOpen.fromValue = 0.0
-            rightOpen.toValue = rig.halfWidth
+            let rightOpen = CABasicAnimation(keyPath: "transform")
+            rightOpen.fromValue = NSValue(caTransform3D: CATransform3DIdentity)
+            rightOpen.toValue = NSValue(caTransform3D: rightEnd)
             rightOpen.duration = duration
             rightOpen.timingFunction = timing
             rig.rightCurtain.layer?.add(rightOpen, forKey: "curtainOpenRight")
         }
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + duration + 0.03) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration + 0.04) {
             for rig in closingRigs {
                 rig.panel.orderOut(nil)
             }
