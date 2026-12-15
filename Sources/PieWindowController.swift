@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import QuartzCore
 import SwiftUI
 
@@ -21,6 +22,8 @@ final class PieWindowController {
     private var localMonitors: [Any] = []
     private var activeTrigger: TriggerKind? = nil
     private var keyHoldTask: DispatchWorkItem?
+    private var trustPollTimer: Timer?
+    private var wasTrusted: Bool = false
 
     private enum TriggerKind: Equatable {
         case rightCommand
@@ -51,6 +54,39 @@ final class PieWindowController {
         self.hostingView = hosting
 
         installMonitors()
+        startTrustWatcher()
+    }
+
+    private func removeMonitors() {
+        for m in globalMonitors { NSEvent.removeMonitor(m) }
+        for m in localMonitors { NSEvent.removeMonitor(m) }
+        globalMonitors.removeAll()
+        localMonitors.removeAll()
+    }
+
+    private func startTrustWatcher() {
+        wasTrusted = AXIsProcessTrusted() || CGPreflightListenEventAccess()
+        if !wasTrusted {
+            // Prompt once if neither Accessibility nor Input Monitoring is granted yet
+            let opts = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
+            _ = AXIsProcessTrustedWithOptions(opts)
+        }
+        trustPollTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                let nowTrusted = AXIsProcessTrusted() || CGPreflightListenEventAccess()
+                if nowTrusted && !self.wasTrusted {
+                    self.wasTrusted = true
+                    self.removeMonitors()
+                    self.installMonitors()
+                    self.trustPollTimer?.invalidate()
+                    self.trustPollTimer = nil
+                } else if nowTrusted {
+                    self.trustPollTimer?.invalidate()
+                    self.trustPollTimer = nil
+                }
+            }
+        }
     }
 
     private func installMonitors() {
@@ -232,6 +268,7 @@ final class PieWindowController {
     }
 
     deinit {
+        trustPollTimer?.invalidate()
         for m in globalMonitors { NSEvent.removeMonitor(m) }
         for m in localMonitors { NSEvent.removeMonitor(m) }
     }

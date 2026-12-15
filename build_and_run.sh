@@ -53,9 +53,13 @@ swiftc \
   "$DIR/Sources/main.swift" \
   -o "$BIN"
 
+# Sign BEFORE launching so macOS TCC / Accessibility identity matches the running binary
+codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || true
+
 # Kill any previous instance cleanly (including legacy standalone PieGlass)
 pkill -x NotchIsland 2>/dev/null || true
 pkill -x PieGlass 2>/dev/null || true
+sleep 0.3
 
 echo "Launching NotchIsland.app..."
 open "$APP"
