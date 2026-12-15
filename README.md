@@ -2,11 +2,11 @@
 
 **Stop `Cmd+Tab`-ing across AI coding sessions just to see if they're done.**
 
-A **~265 KB** pure-native **Swift 6 + SwiftUI + AppKit** Liquid Glass Dynamic Island for macOS — zero Electron, zero third-party dependencies, privacy-first, built for **macOS 14 / 15 / 26**.
+A **~295 KB** pure-native **Swift 6 + SwiftUI + AppKit** Liquid Glass Dynamic Island & Radial Pie Menu for macOS — zero Electron, zero third-party dependencies, privacy-first, built for **macOS 14 / 15 / 26**.
 
 [![macOS 14+](https://img.shields.io/badge/macOS-14%20%7C%2015%20%7C%2026-black?logo=apple)](https://github.com/zh-mingyu/NotchIsland/releases)
 [![Swift 6](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)](https://github.com/zh-mingyu/NotchIsland)
-[![Size](https://img.shields.io/badge/Size-~265KB-34C759)](https://github.com/zh-mingyu/NotchIsland/releases)
+[![Size](https://img.shields.io/badge/Size-~295KB-34C759)](https://github.com/zh-mingyu/NotchIsland/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 <p align="center">
@@ -35,12 +35,13 @@ If you work with multiple AI agents on Mac (**Antigravity**, **Claude Code / Des
 3. **Privacy leaks**: always-on HUDs or desktop pets expose your private project names the second someone walks behind you or you share your screen.
 4. **Clunky cross-window file & image transfers**: dragging files across spaces or finding an image you copied 3 minutes ago takes way too many clicks.
 
-**NotchIsland solves all four in one ~265 KB native Swift app.**
+**NotchIsland solves all of this — plus instant muscle-memory cursor actions — in one ~295 KB native Swift app.**
 
 ## ✨ Highlights
 
 * **🔒 Invisible & Privacy-First When Idle**: Collapses to a whisper-thin `40 × 3.5 pt` status hairline beneath the menu bar — zero text leaked during screen sharing.
 * **🍎 Native Liquid Glass (macOS 26) & macOS 14–15 Support**: Uses native `.glassEffect(.regular)` on macOS 26 Tahoe and gracefully adapts to system frosted glass on macOS 14 / 15. Looks seamless on both notched MacBooks and external monitors.
+* **🎯 Cursor-Centered Radial Pie Menu**: Hold **Right `⌘`** (0.14s) or **Middle / Side Mouse Button** anywhere on screen to bloom a double-layered Liquid Glass wheel right under your cursor. Flick your wrist toward any slice (`Antigravity`, `Terminal`, `Screenshot`, `Lock Mac`, `Mute`, `Downloads`) and release to execute — with crisp trackpad haptic ticks and a menu bar toggle.
 * **⚡ Live AI Agent Monitor**: Lightweight, read-only local monitoring for active **Antigravity**, **Claude Code / Desktop**, **Codex**, and **DeepSeek Harness (DSH)** sessions. Hover any active session to pop out a floating Liquid Glass card on the left showing its latest Chain-of-Thought (CoT) reasoning and recent tool actions.
 * **📦 File Drop Shelf (5-Column Grid)**: Drag any files, images, or PDFs to the top center to stash them. Renders crisp 2× Retina thumbnails for images and PDFs, supports vertical scroll, drag-out to any app, and right-click path copy.
 * **📋 Multimodal Clipboard History**: Automatically captures copied text, links, RTF, images, and Finder files (`⌘+C` or right-click Copy) for one-click re-copy.

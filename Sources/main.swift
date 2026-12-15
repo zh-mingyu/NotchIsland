@@ -6,13 +6,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private let islandState = IslandState()
     private let agyMonitor = AntigravityMonitor()
+    private let pieState = PieState()
     private var controller: NotchWindowController?
+    private var pieController: PieWindowController?
+    private var pieMenuItem: NSMenuItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Accessory app: no Dock icon, lives seamlessly in Notch + Menu Bar
         NSApp.setActivationPolicy(.accessory)
 
         controller = NotchWindowController(state: islandState, monitor: agyMonitor)
+        pieController = PieWindowController(state: pieState)
         setupMenuBar()
     }
 
@@ -49,6 +53,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(NSMenuItem(title: "Toggle NotchIsland", action: #selector(toggleIsland), keyEquivalent: "i"))
         menu.addItem(NSMenuItem(title: "Pin / Unpin", action: #selector(togglePin), keyEquivalent: "p"))
         menu.addItem(NSMenuItem.separator())
+        let pieToggle = NSMenuItem(title: "Radial Pie Menu (Right ⌘ / Middle Click)", action: #selector(togglePieMenu), keyEquivalent: "")
+        pieToggle.state = pieState.isEnabled ? .on : .off
+        menu.addItem(pieToggle)
+        pieMenuItem = pieToggle
+        menu.addItem(NSMenuItem.separator())
         menu.addItem(NSMenuItem(title: "Quit NotchIsland", action: #selector(quitApp), keyEquivalent: "q"))
         item.menu = menu
         statusItem = item
@@ -56,6 +65,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func toggleIsland() {
         controller?.toggleExpanded()
+    }
+
+    @objc private func togglePieMenu() {
+        pieState.isEnabled.toggle()
+        pieMenuItem?.state = pieState.isEnabled ? .on : .off
+        if !pieState.isEnabled {
+            pieController?.dismissSilently()
+        }
     }
 
     @objc private func togglePin() {

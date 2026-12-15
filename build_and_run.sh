@@ -47,12 +47,16 @@ swiftc \
   "$DIR/Sources/IslandState.swift" \
   "$DIR/Sources/NotchWindowController.swift" \
   "$DIR/Sources/NotchIslandView.swift" \
+  "$DIR/Sources/PieState.swift" \
+  "$DIR/Sources/PieWheelView.swift" \
+  "$DIR/Sources/PieWindowController.swift" \
   "$DIR/Sources/main.swift" \
   -o "$BIN"
 
-# Kill any previous instance cleanly
+# Kill any previous instance cleanly (including legacy standalone PieGlass)
 pkill -x NotchIsland 2>/dev/null || true
+pkill -x PieGlass 2>/dev/null || true
 
 echo "Launching NotchIsland.app..."
 open "$APP"
-echo "✅ NotchIsland is running! Hover the top-center of your screen to expand."
+echo "✅ NotchIsland is running! Hover top-center for Island, hold Right ⌘ / Middle Click for Radial Pie Menu."
