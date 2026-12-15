@@ -53,8 +53,7 @@ final class VeilWindowController {
     private var hasSleepAssertion: Bool = false
     private var styleCancellable: AnyCancellable?
 
-    private let overdrawMargin: CGFloat = 240
-    private let drapeSkew: CGFloat = 0.17 // ~9.6 deg theater curtain drape angle (/   \)
+    private let drapeSkew: CGFloat = 0.15 // ~8.5 deg theater curtain drape angle (/   \)
 
     init(state: VeilState) {
         self.state = state
@@ -255,14 +254,15 @@ final class VeilWindowController {
             root.layer?.backgroundColor = NSColor.clear.cgColor
             root.layer?.masksToBounds = true
 
-            // Overdraw outer edges by 240pt so angled drape skew never exposes screen corners
+            // Strictly keep NSVisualEffectView within screen bounds (0...size.width) so WindowServer
+            // never samples out-of-bounds black pixels on the right/left display edge!
             let (leftCurtain, leftTint, leftPleats, leftSeam) = makeCurtainHalf(
-                frame: NSRect(x: -overdrawMargin, y: 0, width: halfW + overdrawMargin, height: size.height),
+                frame: NSRect(x: 0, y: 0, width: halfW, height: size.height),
                 seamOnRight: true,
                 style: state.style
             )
             let (rightCurtain, rightTint, rightPleats, rightSeam) = makeCurtainHalf(
-                frame: NSRect(x: halfW, y: 0, width: (size.width - halfW) + overdrawMargin, height: size.height),
+                frame: NSRect(x: halfW, y: 0, width: size.width - halfW, height: size.height),
                 seamOnRight: false,
                 style: state.style
             )
@@ -276,6 +276,7 @@ final class VeilWindowController {
             let hosting = NSHostingView(rootView: overlayView)
             hosting.frame = NSRect(origin: .zero, size: size)
             hosting.wantsLayer = true
+            hosting.layer?.drawsAsynchronously = true
             hosting.layer?.backgroundColor = NSColor.clear.cgColor
             root.addSubview(hosting)
 
