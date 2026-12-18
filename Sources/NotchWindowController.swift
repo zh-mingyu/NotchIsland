@@ -16,6 +16,7 @@ final class NotchWindowController {
     let monitor: AntigravityMonitor
     let workrooms: WorkroomManager
     let calendar: CalendarManager
+    let network: NetworkMonitor
 
     private var globalMouseMonitor: Any?
     private var localMouseMonitor: Any?
@@ -32,11 +33,12 @@ final class NotchWindowController {
     private let previewWidth: CGFloat = 330
     private let previewHeight: CGFloat = 266
 
-    init(state: IslandState, monitor: AntigravityMonitor, workrooms: WorkroomManager, calendar: CalendarManager) {
+    init(state: IslandState, monitor: AntigravityMonitor, workrooms: WorkroomManager, calendar: CalendarManager, network: NetworkMonitor) {
         self.state = state
         self.monitor = monitor
         self.workrooms = workrooms
         self.calendar = calendar
+        self.network = network
 
         let rect = NSRect(x: 0, y: 0, width: panelWidth, height: panelHeight)
         panel = NotchPanel(
@@ -55,7 +57,7 @@ final class NotchWindowController {
         panel.hidesOnDeactivate = false
         panel.ignoresMouseEvents = false
 
-        let rootView = NotchIslandView(state: state, monitor: monitor, workrooms: workrooms, calendar: calendar)
+        let rootView = NotchIslandView(state: state, monitor: monitor, workrooms: workrooms, calendar: calendar, network: network)
         let hosting = NSHostingView(rootView: rootView)
         hosting.wantsLayer = true
         hosting.layer?.backgroundColor = NSColor.clear.cgColor

@@ -7,6 +7,7 @@ enum IslandTab: String, CaseIterable, Identifiable {
     case tasks = "Live"
     case rooms = "Rooms"
     case calendar = "Cal"
+    case network = "Net"
     case clipboard = "Clip"
 
     var id: String { rawValue }
@@ -16,6 +17,7 @@ enum IslandTab: String, CaseIterable, Identifiable {
         case .tasks: return "waveform.path.ecg"
         case .rooms: return "square.grid.2x2"
         case .calendar: return "calendar"
+        case .network: return "gauge.with.dots.needle.67percent"
         case .clipboard: return "doc.on.clipboard"
         }
     }

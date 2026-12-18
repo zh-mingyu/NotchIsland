@@ -131,6 +131,7 @@ final class WorkroomWindowController: NSObject, NSWindowDelegate, WKNavigationDe
 
     private var isPinned: Bool = false
     private var activeFloorId: String?
+    private var loadedSceneMtime: Date?
     private var isWebLoaded: Bool = false
     private var lastPushedJSON: String = ""
     private var cancellables = Set<AnyCancellable>()
@@ -157,7 +158,29 @@ final class WorkroomWindowController: NSObject, NSWindowDelegate, WKNavigationDe
         manager.$rawStatusJSON
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
-                self?.pushStateToWeb(force: false)
+                guard let self else { return }
+                if self.isVisible {
+                    let currentMtime = self.manager.sceneModificationDate(for: self.activeFloorId)
+                    if currentMtime != self.loadedSceneMtime {
+                        self.loadActiveScene()
+                        return
+                    }
+                }
+                self.pushStateToWeb(force: false)
+            }
+            .store(in: &cancellables)
+
+        manager.$forceRefreshNonce
+            .dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.loadedSceneMtime = nil
+                self.lastPushedJSON = ""
+                if self.isVisible {
+                    self.updateHeaderTitle()
+                    self.loadActiveScene()
+                }
             }
             .store(in: &cancellables)
     }
@@ -175,7 +198,8 @@ final class WorkroomWindowController: NSObject, NSWindowDelegate, WKNavigationDe
 
     func show(floorId: String? = nil) {
         let targetId = floorId ?? activeFloorId ?? manager.customFloors.first?.id ?? manager.floors.first?.id
-        let needReload = (panel == nil) || (targetId != activeFloorId)
+        let latestMtime = manager.sceneModificationDate(for: targetId)
+        let needReload = (panel == nil) || (targetId != activeFloorId) || (latestMtime != loadedSceneMtime)
         activeFloorId = targetId
         if let tid = targetId {
             state.selectedRoomId = tid
@@ -195,8 +219,10 @@ final class WorkroomWindowController: NSObject, NSWindowDelegate, WKNavigationDe
         }
 
         guard let p = panel else { return }
+        webView?.isHidden = false
         state.isRoomExpanded = true
-        p.alphaValue = 0
+        p.ignoresMouseEvents = false
+        p.alphaValue = 1.0
         p.orderFrontRegardless()
         p.makeKey()
         animateExpand()
@@ -253,14 +279,19 @@ final class WorkroomWindowController: NSObject, NSWindowDelegate, WKNavigationDe
         let card = NSView(frame: NSRect(x: padX, y: padBottom, width: cardW, height: cardH))
         card.wantsLayer = true
         card.layer?.backgroundColor = NSColor.clear.cgColor
+        card.layer?.cornerRadius = 28
+        card.layer?.cornerCurve = .continuous
+        card.layer?.masksToBounds = true
+        card.layer?.borderWidth = 0.8
+        card.layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.12).cgColor
 
-        // Layer 0: Native macOS 26 Liquid Glass backdrop (identical to NotchIsland!)
-        let glassHost = NSHostingView(rootView: RoomGlassBackdrop())
-        glassHost.frame = NSRect(x: 0, y: 0, width: cardW, height: cardH)
-        glassHost.autoresizingMask = [.width, .height]
-        glassHost.wantsLayer = true
-        glassHost.layer?.backgroundColor = NSColor.clear.cgColor
-        card.addSubview(glassHost)
+        // Layer 0: Dedicated hardware-accelerated AppKit backdrop (locked 120Hz, matches Calendar!)
+        let vfx = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: cardW, height: cardH))
+        vfx.material = .popover
+        vfx.blendingMode = .behindWindow
+        vfx.state = .active
+        vfx.autoresizingMask = [.width, .height]
+        card.addSubview(vfx)
 
         // Layer 1: Sculpted SwiftUI VisionOS-style floating pill header (sibling above glass, never wraps WKWebView)
         let headerView = RoomHeaderView(
@@ -293,14 +324,18 @@ final class WorkroomWindowController: NSObject, NSWindowDelegate, WKNavigationDe
     }
 
     private func animateExpand() {
-        guard let p = panel, let layer = cardView?.layer else { return }
+        guard let layer = cardView?.layer else { return }
         let b = layer.bounds
-        if b.width > 0 && layer.anchorPoint != CGPoint(x: 0.5, y: 1.0) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if b.width > 0 {
             layer.anchorPoint = CGPoint(x: 0.5, y: 1.0)
             layer.position = CGPoint(x: padX + b.width / 2, y: padBottom + b.height)
         }
         layer.removeAllAnimations()
+        layer.opacity = 1.0
         layer.transform = CATransform3DIdentity
+        CATransaction.commit()
 
         // Seamless morph scale starting from NotchIsland's exact 540×262 footprint -> 820×470!
         let spring = CASpringAnimation(keyPath: "transform")
@@ -313,10 +348,12 @@ final class WorkroomWindowController: NSObject, NSWindowDelegate, WKNavigationDe
         spring.toValue = CATransform3DIdentity
         layer.add(spring, forKey: "islandMorphIn")
 
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.14
-            p.animator().alphaValue = 1.0
-        }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0.0
+        fade.toValue = 1.0
+        fade.duration = 0.12
+        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        layer.add(fade, forKey: "roomFadeIn")
     }
 
     private func dismiss(returnToIsland: Bool) {
@@ -331,7 +368,8 @@ final class WorkroomWindowController: NSObject, NSWindowDelegate, WKNavigationDe
 
         p.ignoresMouseEvents = true
         if returnToIsland, let layer = cardView?.layer {
-            // True 120Hz Dynamic Island Big -> Small morph (zero dual-glass overlap!)
+            // Hide remote WKWebView immediately so GPU shrinks ONLY the pure hardware glass shell at 120Hz!
+            webView?.isHidden = true
             let b = layer.bounds
             if b.width > 0 && layer.anchorPoint != CGPoint(x: 0.5, y: 1.0) {
                 CATransaction.begin()
@@ -352,11 +390,10 @@ final class WorkroomWindowController: NSObject, NSWindowDelegate, WKNavigationDe
                 MainActor.assumeIsolated {
                     self?.panel?.orderOut(nil)
                     self?.panel?.ignoresMouseEvents = false
+                    self?.webView?.isHidden = false
                     self?.cardView?.layer?.removeAllAnimations()
                     self?.cardView?.layer?.opacity = 1.0
                     self?.cardView?.layer?.transform = CATransform3DIdentity
-                    self?.webView?.layer?.removeAllAnimations()
-                    self?.webView?.layer?.opacity = 1.0
                 }
             }
             let shrink = CABasicAnimation(keyPath: "transform")
@@ -377,17 +414,6 @@ final class WorkroomWindowController: NSObject, NSWindowDelegate, WKNavigationDe
             cardFade.fillMode = .forwards
             cardFade.isRemovedOnCompletion = false
             layer.add(cardFade, forKey: "roomCardFadeOut")
-
-            if let webLayer = webView?.layer {
-                let innerFade = CABasicAnimation(keyPath: "opacity")
-                innerFade.fromValue = 1.0
-                innerFade.toValue = 0.0
-                innerFade.duration = 0.09
-                innerFade.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                innerFade.fillMode = .forwards
-                innerFade.isRemovedOnCompletion = false
-                webLayer.add(innerFade, forKey: "roomInnerFade")
-            }
             CATransaction.commit()
             return
         }
@@ -485,6 +511,7 @@ final class WorkroomWindowController: NSObject, NSWindowDelegate, WKNavigationDe
         guard let web = webView else { return }
         isWebLoaded = false
         lastPushedJSON = ""
+        loadedSceneMtime = manager.sceneModificationDate(for: activeFloorId)
         let html = manager.loadSceneHTML(for: activeFloorId)
         web.loadHTMLString(html, baseURL: nil)
     }

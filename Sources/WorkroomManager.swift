@@ -26,6 +26,7 @@ final class WorkroomManager: ObservableObject {
     @Published var floors: [WorkroomFloor] = []
     @Published var rawStatusJSON: String = ""
     @Published var lastUpdated: String = ""
+    @Published var forceRefreshNonce: Int = 0
 
     var customFloors: [WorkroomFloor] {
         floors.filter { $0.hasCustom }
@@ -53,6 +54,31 @@ final class WorkroomManager: ObservableObject {
     func triggerCollect() {
         // Pure disk reload; background Antigravity hooks refresh status.json cleanly without child-process TCC stalls.
         loadStatusFromDisk(force: true)
+    }
+
+    func refreshAll(state: IslandState? = nil) {
+        lastOrderRefresh = .distantPast
+        lastFileModDate = nil
+        loadStatusFromDisk(force: true)
+        forceRefreshNonce &+= 1
+        state?.showToast("已刷新全部房间")
+    }
+
+    func sceneModificationDate(for floorId: String?) -> Date? {
+        guard let fid = floorId,
+              let fl = floors.first(where: { $0.id == fid }),
+              fl.hasCustom else { return nil }
+        if !fl.cachedScenePath.isEmpty,
+           let attrs = try? FileManager.default.attributesOfItem(atPath: fl.cachedScenePath),
+           let m = attrs[.modificationDate] as? Date {
+            return m
+        }
+        if !fl.scenePath.isEmpty,
+           let attrs = try? FileManager.default.attributesOfItem(atPath: fl.scenePath),
+           let m = attrs[.modificationDate] as? Date {
+            return m
+        }
+        return nil
     }
 
     func loadSceneHTML(for floorId: String?) -> String {

@@ -176,6 +176,7 @@ struct NotchIslandView: View {
     @ObservedObject var monitor: AntigravityMonitor
     @ObservedObject var workrooms: WorkroomManager
     @ObservedObject var calendar: CalendarManager
+    @ObservedObject var network: NetworkMonitor
 
     private var primaryFg: Color { .primary }
     private var secondaryFg: Color { .secondary }
@@ -344,7 +345,7 @@ struct NotchIslandView: View {
     private var expandedContent: some View {
         VStack(spacing: 10) {
             // Header: Tabs + Toast + Pin
-            HStack(spacing: 4) {
+            HStack(spacing: 3) {
                 ForEach(IslandTab.allCases) { tab in
                     Button {
                         withAnimation(.spring(response: 0.22, dampingFraction: 0.86)) {
@@ -352,13 +353,13 @@ struct NotchIslandView: View {
                             if tab != .rooms { state.isRoomExpanded = false }
                         }
                     } label: {
-                        HStack(spacing: 4) {
+                        HStack(spacing: 3.5) {
                             Image(systemName: tab.icon)
-                                .font(.system(size: 11, weight: .medium))
+                                .font(.system(size: 10.5, weight: .medium))
                             Text(tab.rawValue)
-                                .font(.system(size: 11.5, weight: .medium))
+                                .font(.system(size: 11, weight: .medium))
                         }
-                        .padding(.horizontal, 8.5)
+                        .padding(.horizontal, 7.5)
                         .padding(.vertical, 5)
                         .background(
                             Capsule()
@@ -395,7 +396,7 @@ struct NotchIslandView: View {
             .padding(.top, 13)
             .padding(.horizontal, 16)
 
-            // Clean 5-tab body: Shelf / Live / Rooms / Cal / Clip
+            // Clean 6-tab body: Shelf / Live / Rooms / Cal / Net / Clip
             Group {
                 switch state.activeTab {
                 case .tasks:
@@ -406,6 +407,8 @@ struct NotchIslandView: View {
                     NotchCalendarCompactView(cal: calendar) {
                         state.onExpandCalendar?()
                     }
+                case .network:
+                    NotchNetworkView(net: network)
                 case .shelf:
                     shelfTab
                 case .clipboard:
@@ -612,6 +615,22 @@ struct NotchIslandView: View {
 
                 HStack(spacing: 8) {
                     Spacer()
+                    Button {
+                        workrooms.refreshAll(state: state)
+                    } label: {
+                        HStack(spacing: 3.5) {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 9.5, weight: .semibold))
+                            Text("刷新全部")
+                                .font(.system(size: 10.5, weight: .semibold))
+                        }
+                        .foregroundColor(.primary.opacity(0.82))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 3.5)
+                        .background(Capsule().fill(cardFill))
+                    }
+                    .buttonStyle(.plain)
+
                     Button {
                         WorkroomManager.copyRoomBuilderPrompt(state: state)
                     } label: {

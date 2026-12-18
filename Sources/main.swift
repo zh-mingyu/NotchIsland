@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let agyMonitor = AntigravityMonitor()
     private let workrooms = WorkroomManager()
     private let calendarManager = CalendarManager()
+    private let networkMonitor = NetworkMonitor()
     private let pieState = PieState()
     private let veilState = VeilState()
     private var controller: NotchWindowController?
@@ -55,7 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.controller?.panel.ignoresMouseEvents = true
             self.calendarController?.show()
         }
-        controller = NotchWindowController(state: islandState, monitor: agyMonitor, workrooms: workrooms, calendar: calendarManager)
+        controller = NotchWindowController(state: islandState, monitor: agyMonitor, workrooms: workrooms, calendar: calendarManager, network: networkMonitor)
         veilController = VeilWindowController(state: veilState)
         pieState.onVeilLock = { [weak self] in
             self?.veilController?.present()
@@ -74,6 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         islandState.cleanup()
         workrooms.cleanup()
         calendarManager.cleanup()
+        networkMonitor.cleanup()
     }
 
     private func makeMinimalIslandIcon() -> NSImage {

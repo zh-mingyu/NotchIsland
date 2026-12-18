@@ -53,6 +53,8 @@ swiftc \
   "$DIR/Sources/CalendarManager.swift" \
   "$DIR/Sources/CalendarViews.swift" \
   "$DIR/Sources/CalendarWindowController.swift" \
+  "$DIR/Sources/NetworkMonitor.swift" \
+  "$DIR/Sources/NetworkView.swift" \
   "$DIR/Sources/IslandState.swift" \
   "$DIR/Sources/NotchWindowController.swift" \
   "$DIR/Sources/NotchIslandView.swift" \
