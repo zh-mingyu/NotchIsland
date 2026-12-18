@@ -6,9 +6,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private let islandState = IslandState()
     private let agyMonitor = AntigravityMonitor()
+    private let workrooms = WorkroomManager()
+    private let calendarManager = CalendarManager()
     private let pieState = PieState()
     private let veilState = VeilState()
     private var controller: NotchWindowController?
+    private var workroomController: WorkroomWindowController?
+    private var calendarController: CalendarWindowController?
     private var pieController: PieWindowController?
     private var veilController: VeilWindowController?
     private var pieMenuItem: NSMenuItem?
@@ -17,17 +21,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Accessory app: no Dock icon, lives seamlessly in Notch + Menu Bar
         NSApp.setActivationPolicy(.accessory)
 
-        controller = NotchWindowController(state: islandState, monitor: agyMonitor)
+        workroomController = WorkroomWindowController(state: islandState, manager: workrooms)
+        workroomController?.onReturnToIsland = { [weak self] in
+            guard let self else { return }
+            self.islandState.activeTab = .rooms
+            self.islandState.isExpanded = true
+            self.controller?.panel.ignoresMouseEvents = false
+        }
+        islandState.onPopOutRoom = { [weak self] fid in
+            guard let self else { return }
+            self.islandState.isExpanded = false
+            self.controller?.panel.ignoresMouseEvents = true
+            self.workroomController?.show(floorId: fid)
+        }
+        calendarController = CalendarWindowController(state: islandState, calendarManager: calendarManager)
+        calendarController?.onReturnToIsland = { [weak self] in
+            guard let self else { return }
+            self.islandState.activeTab = .calendar
+            self.islandState.isExpanded = true
+            self.controller?.panel.ignoresMouseEvents = false
+        }
+        islandState.onExpandCalendar = { [weak self] in
+            guard let self else { return }
+            self.islandState.isExpanded = false
+            self.controller?.panel.ignoresMouseEvents = true
+            self.calendarController?.show()
+        }
+        controller = NotchWindowController(state: islandState, monitor: agyMonitor, workrooms: workrooms, calendar: calendarManager)
         veilController = VeilWindowController(state: veilState)
         pieState.onVeilLock = { [weak self] in
             self?.veilController?.present()
         }
         pieController = PieWindowController(state: pieState)
         setupMenuBar()
+
+        // Pre-warm Workroom & Full Calendar silently after launch so first open is 120Hz instant
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            self?.workroomController?.prewarm()
+            self?.calendarController?.prewarm()
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         islandState.cleanup()
+        workrooms.cleanup()
+        calendarManager.cleanup()
     }
 
     private func makeMinimalIslandIcon() -> NSImage {
@@ -57,6 +95,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let menu = NSMenu()
         menu.addItem(NSMenuItem(title: "Toggle NotchIsland", action: #selector(toggleIsland), keyEquivalent: "i"))
+        menu.addItem(NSMenuItem(title: "Workroom Studio Window", action: #selector(toggleWorkroomWindow), keyEquivalent: "r"))
+        menu.addItem(NSMenuItem(title: "Full Month Calendar", action: #selector(toggleCalendarWindow), keyEquivalent: "c"))
+        menu.addItem(NSMenuItem(title: "Copy Room Builder Prompt", action: #selector(copyRoomPrompt), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "Pin / Unpin", action: #selector(togglePin), keyEquivalent: "p"))
         menu.addItem(NSMenuItem.separator())
         let pieToggle = NSMenuItem(title: "Radial Pie Menu (Right ⌘ / Middle Click)", action: #selector(togglePieMenu), keyEquivalent: "")
@@ -72,6 +113,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func toggleIsland() {
         controller?.toggleExpanded()
+    }
+
+    @objc private func toggleWorkroomWindow() {
+        workroomController?.toggle()
+    }
+
+    @objc private func toggleCalendarWindow() {
+        calendarController?.toggle()
+    }
+
+    @objc private func copyRoomPrompt() {
+        WorkroomManager.copyRoomBuilderPrompt(state: islandState)
     }
 
     @objc private func togglePieMenu() {

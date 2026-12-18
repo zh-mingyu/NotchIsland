@@ -56,11 +56,15 @@ struct LegacyVisualEffectBlur: NSViewRepresentable {
 }
 
 extension View {
-    /// Uses native macOS 26 Liquid Glass when available, and gracefully falls back to system frosted glass on macOS 14/15.
+    /// Uses native macOS 26 Liquid Glass as a background layer (never wrapping WKWebView/child remote layers inside glassEffect!).
     @ViewBuilder
     func adaptiveLiquidGlass<S: Shape>(in shape: S) -> some View {
         if #available(macOS 26.0, *) {
-            self.glassEffect(.regular, in: shape)
+            self.background(
+                Color.clear
+                    .glassEffect(.regular, in: shape)
+                    .allowsHitTesting(false)
+            )
         } else {
             self.background(
                 LegacyVisualEffectBlur(material: .popover, blendingMode: .behindWindow)
@@ -68,6 +72,7 @@ extension View {
                     .overlay(
                         shape.stroke(Color.primary.opacity(0.14), lineWidth: 0.8)
                     )
+                    .allowsHitTesting(false)
             )
         }
     }
@@ -169,6 +174,8 @@ struct HoverPreviewCard: View {
 struct NotchIslandView: View {
     @ObservedObject var state: IslandState
     @ObservedObject var monitor: AntigravityMonitor
+    @ObservedObject var workrooms: WorkroomManager
+    @ObservedObject var calendar: CalendarManager
 
     private var primaryFg: Color { .primary }
     private var secondaryFg: Color { .secondary }
@@ -199,7 +206,7 @@ struct NotchIslandView: View {
                     )
                     .allowsHitTesting(false)
 
-                // Expanded Adaptive Liquid Glass Island (macOS 26 native Liquid Glass, macOS 14/15 frosted glass)
+                // Expanded Adaptive Liquid Glass Island (pure SwiftUI, rock-solid 120Hz)
                 expandedContent
                     .frame(width: 540, height: 262)
                     .adaptiveLiquidGlass(in: RoundedRectangle(cornerRadius: 28, style: .continuous))
@@ -332,20 +339,21 @@ struct NotchIslandView: View {
     private var expandedContent: some View {
         VStack(spacing: 10) {
             // Header: Tabs + Toast + Pin
-            HStack(spacing: 6) {
+            HStack(spacing: 4) {
                 ForEach(IslandTab.allCases) { tab in
                     Button {
-                        withAnimation(.spring(response: 0.2, dampingFraction: 0.86)) {
+                        withAnimation(.spring(response: 0.22, dampingFraction: 0.86)) {
                             state.activeTab = tab
+                            if tab != .rooms { state.isRoomExpanded = false }
                         }
                     } label: {
-                        HStack(spacing: 5) {
+                        HStack(spacing: 4) {
                             Image(systemName: tab.icon)
                                 .font(.system(size: 11, weight: .medium))
                             Text(tab.rawValue)
-                                .font(.system(size: 12, weight: .medium))
+                                .font(.system(size: 11.5, weight: .medium))
                         }
-                        .padding(.horizontal, 10)
+                        .padding(.horizontal, 8.5)
                         .padding(.vertical, 5)
                         .background(
                             Capsule()
@@ -382,11 +390,17 @@ struct NotchIslandView: View {
             .padding(.top, 13)
             .padding(.horizontal, 16)
 
-            // Clean 3-tab body: Live Tasks / Shelf / Clipboard (no redundant strip!)
+            // Clean 5-tab body: Shelf / Live / Rooms / Cal / Clip
             Group {
                 switch state.activeTab {
                 case .tasks:
                     tasksTab
+                case .rooms:
+                    roomsTab
+                case .calendar:
+                    NotchCalendarCompactView(cal: calendar) {
+                        state.onExpandCalendar?()
+                    }
                 case .shelf:
                     shelfTab
                 case .clipboard:
@@ -492,17 +506,154 @@ struct NotchIslandView: View {
         }
     }
 
+    // MARK: - Tab 2: Spatial Workrooms (Rooms Summary + Morphing Embedded Stage)
+    private func roomDotColor(_ st: String) -> Color {
+        switch st {
+        case "work": return .green
+        case "done": return .cyan
+        case "err": return .red
+        case "idle": return .orange
+        default: return .secondary.opacity(0.45)
+        }
+    }
+
+    private var roomsTab: some View {
+        let customList = workrooms.customFloors
+        return Group {
+            if customList.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "square.grid.2x2")
+                        .font(.system(size: 20, weight: .light))
+                        .foregroundColor(secondaryFg)
+                    Text("暂无自建工作房间")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(primaryFg)
+                    Text("复制 Prompt 发给任意窗口，即可生成专属工作场景")
+                        .font(.system(size: 10.5))
+                        .foregroundColor(secondaryFg)
+                    Button {
+                        WorkroomManager.copyRoomBuilderPrompt(state: state)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "doc.on.doc")
+                                .font(.system(size: 10, weight: .semibold))
+                            Text("复制建房 Prompt")
+                                .font(.system(size: 11, weight: .semibold))
+                        }
+                        .foregroundColor(.accentColor)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(cardFill))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                let cols = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
+                VStack(spacing: 6) {
+                    ScrollView(.vertical, showsIndicators: false) {
+                        LazyVGrid(columns: cols, spacing: 8) {
+                        ForEach(customList) { fl in
+                            Button {
+                                state.onPopOutRoom?(fl.id)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    HStack(spacing: 6) {
+                                        Circle()
+                                            .fill(roomDotColor(fl.leaderState))
+                                            .frame(width: 7, height: 7)
+                                        Text(fl.title)
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundColor(primaryFg)
+                                            .lineLimit(1)
+                                        Spacer(minLength: 0)
+                                        Text(fl.badge)
+                                            .font(.system(size: 9.5, weight: .semibold))
+                                            .foregroundColor(.accentColor)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 1.5)
+                                            .background(Capsule().fill(Color.accentColor.opacity(0.12)))
+                                    }
+
+                                    HStack(spacing: 6) {
+                                        Text(fl.leaderText.isEmpty ? (fl.leaderState == "work" ? "运行中" : "待命/离线") : fl.leaderText)
+                                            .font(.system(size: 10.5))
+                                            .foregroundColor(secondaryFg)
+                                            .lineLimit(1)
+                                        Spacer(minLength: 0)
+                                        if fl.squadCount > 0 {
+                                            Text("\(fl.squadCount)组 G+C")
+                                                .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                                                .foregroundColor(fl.activeSquads > 0 ? .green : secondaryFg)
+                                        }
+                                    }
+                                }
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 9)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                        .fill(cardFill)
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                                .stroke(Color.primary.opacity(0.08), lineWidth: 0.7)
+                                        )
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.top, 2)
+                }
+
+                HStack(spacing: 8) {
+                    Spacer()
+                    Button {
+                        WorkroomManager.copyRoomBuilderPrompt(state: state)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "doc.on.doc")
+                                .font(.system(size: 9.5, weight: .semibold))
+                            Text("复制建房 Prompt")
+                                .font(.system(size: 10.5, weight: .semibold))
+                        }
+                        .foregroundColor(.accentColor)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 3.5)
+                        .background(Capsule().fill(cardFill))
+                    }
+                    .buttonStyle(.plain)
+                }
+                }
+            }
+        }
+    }
+
     // MARK: - Tab 1: File Drop Shelf
     private var shelfTab: some View {
         VStack(spacing: 6) {
             if state.stashedFiles.isEmpty {
-                VStack(spacing: 5) {
+                VStack(spacing: 8) {
                     Image(systemName: state.isDropTargeted ? "arrow.down.circle.fill" : "tray.and.arrow.down")
                         .font(.system(size: 20, weight: .light))
                         .foregroundColor(state.isDropTargeted ? .blue : secondaryFg)
-                    Text(state.isDropTargeted ? "Release to stash files" : "Drop files here to stash, then drag anywhere")
+                    Text(state.isDropTargeted ? "Release to stash files" : "拖入文件，或按 ⌘V 粘贴剪贴板内容")
                         .font(.system(size: 12))
                         .foregroundColor(secondaryFg)
+                    Button {
+                        state.pasteFromClipboardToShelf()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "doc.on.clipboard")
+                                .font(.system(size: 10, weight: .semibold))
+                            Text("粘贴剪贴板")
+                                .font(.system(size: 11, weight: .semibold))
+                        }
+                        .foregroundColor(.accentColor)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(Color.accentColor.opacity(0.12)))
+                    }
+                    .buttonStyle(.plain)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(
@@ -595,11 +746,27 @@ struct NotchIslandView: View {
                     .padding(.trailing, 2)
                 }
 
-                HStack {
-                    Text("\(state.stashedFiles.count) items · Scroll for more · Hover to preview")
+                HStack(spacing: 8) {
+                    Text("\(state.stashedFiles.count) items")
                         .font(.system(size: 10))
                         .foregroundColor(secondaryFg)
                     Spacer()
+                    Button {
+                        state.pasteFromClipboardToShelf()
+                    } label: {
+                        HStack(spacing: 3.5) {
+                            Image(systemName: "doc.on.clipboard")
+                                .font(.system(size: 9.5, weight: .semibold))
+                            Text("粘贴")
+                                .font(.system(size: 10.5, weight: .semibold))
+                        }
+                        .foregroundColor(.accentColor)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 3.5)
+                        .background(Capsule().fill(Color.accentColor.opacity(0.12)))
+                    }
+                    .buttonStyle(.plain)
+
                     Button("Clear") { state.clearFiles() }
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundColor(primaryFg)
@@ -665,9 +832,6 @@ struct NotchIslandView: View {
                     }
                 }
                 HStack {
-                    Text("Click any item to copy")
-                        .font(.system(size: 10))
-                        .foregroundColor(secondaryFg)
                     Spacer()
                     Button("Clear") { state.clearClips() }
                         .font(.system(size: 10.5, weight: .medium))

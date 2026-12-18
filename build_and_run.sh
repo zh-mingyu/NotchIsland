@@ -46,7 +46,13 @@ swiftc \
   -framework ImageIO \
   -framework PDFKit \
   -framework UniformTypeIdentifiers \
+  -framework WebKit \
   "$DIR/Sources/AntigravityMonitor.swift" \
+  "$DIR/Sources/WorkroomManager.swift" \
+  "$DIR/Sources/WorkroomWindowController.swift" \
+  "$DIR/Sources/CalendarManager.swift" \
+  "$DIR/Sources/CalendarViews.swift" \
+  "$DIR/Sources/CalendarWindowController.swift" \
   "$DIR/Sources/IslandState.swift" \
   "$DIR/Sources/NotchWindowController.swift" \
   "$DIR/Sources/NotchIslandView.swift" \
@@ -64,6 +70,7 @@ codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || true
 
 # Kill any previous instance cleanly (including legacy standalone prototypes)
 pkill -x NotchIsland 2>/dev/null || true
+pkill -x DeskPet 2>/dev/null || true
 pkill -x PieGlass 2>/dev/null || true
 pkill -x VeilGlass 2>/dev/null || true
 sleep 0.3

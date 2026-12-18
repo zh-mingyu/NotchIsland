@@ -5,13 +5,17 @@ import SwiftUI
 enum IslandTab: String, CaseIterable, Identifiable {
     case shelf = "Shelf"
     case tasks = "Live"
-    case clipboard = "Clipboard"
+    case rooms = "Rooms"
+    case calendar = "Cal"
+    case clipboard = "Clip"
 
     var id: String { rawValue }
     var icon: String {
         switch self {
         case .shelf: return "tray.and.arrow.down"
         case .tasks: return "waveform.path.ecg"
+        case .rooms: return "square.grid.2x2"
+        case .calendar: return "calendar"
         case .clipboard: return "doc.on.clipboard"
         }
     }
@@ -60,7 +64,11 @@ struct ClipItem: Identifiable, Equatable {
 @MainActor
 final class IslandState: ObservableObject {
     @Published var isExpanded: Bool = false
+    @Published var isRoomExpanded: Bool = false
+    @Published var selectedRoomId: String? = nil
     @Published var isPinned: Bool = false
+    var onPopOutRoom: ((String?) -> Void)? = nil
+    var onExpandCalendar: (() -> Void)? = nil
     @Published var isDropTargeted: Bool = false
     @Published var activeTab: IslandTab = .shelf
     @Published var stashedFiles: [StashedFile] = []
@@ -191,6 +199,62 @@ final class IslandState: ObservableObject {
             activeTab = .shelf
             showToast("Stashed \(added) file\(added > 1 ? "s" : "")")
         }
+    }
+
+    func pasteFromClipboardToShelf() {
+        let pb = NSPasteboard.general
+
+        // 1. Copied files from Finder (Cmd+C on file(s))
+        if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
+           !urls.isEmpty {
+            addFiles(urls)
+            return
+        }
+
+        let cacheDir = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+            .appendingPathComponent("NotchIslandShelf", isDirectory: true)
+        try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
+
+        let stampFormatter = DateFormatter()
+        stampFormatter.dateFormat = "HHmmss"
+        let stamp = stampFormatter.string(from: Date())
+
+        // 2. Copied image / screenshot
+        if let pngData = pb.data(forType: .png) {
+            let dest = cacheDir.appendingPathComponent("Image_\(stamp).png")
+            if (try? pngData.write(to: dest)) != nil {
+                addFiles([dest])
+                return
+            }
+        } else if let tiffData = pb.data(forType: .tiff),
+                  let rep = NSBitmapImageRep(data: tiffData),
+                  let pngData = rep.representation(using: .png, properties: [:]) {
+            let dest = cacheDir.appendingPathComponent("Image_\(stamp).png")
+            if (try? pngData.write(to: dest)) != nil {
+                addFiles([dest])
+                return
+            }
+        }
+
+        // 3. Copied text / link
+        if let text = pb.string(forType: .string) ?? pb.string(forType: .URL) {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                let firstLine = trimmed.components(separatedBy: .newlines).first ?? "Snippet"
+                let safePrefix = String(firstLine.prefix(16))
+                    .replacingOccurrences(of: "/", with: "_")
+                    .replacingOccurrences(of: ":", with: "_")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let base = safePrefix.isEmpty ? "Clip_\(stamp)" : "\(safePrefix)_\(stamp)"
+                let dest = cacheDir.appendingPathComponent("\(base).txt")
+                if (try? text.write(to: dest, atomically: true, encoding: .utf8)) != nil {
+                    addFiles([dest])
+                    return
+                }
+            }
+        }
+
+        showToast("剪贴板为空")
     }
 
     func removeFile(_ file: StashedFile) {

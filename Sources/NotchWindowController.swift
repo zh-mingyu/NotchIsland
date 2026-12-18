@@ -14,6 +14,8 @@ final class NotchWindowController {
     let previewPanel: NotchPanel
     let state: IslandState
     let monitor: AntigravityMonitor
+    let workrooms: WorkroomManager
+    let calendar: CalendarManager
 
     private var globalMouseMonitor: Any?
     private var localMouseMonitor: Any?
@@ -30,9 +32,11 @@ final class NotchWindowController {
     private let previewWidth: CGFloat = 330
     private let previewHeight: CGFloat = 266
 
-    init(state: IslandState, monitor: AntigravityMonitor) {
+    init(state: IslandState, monitor: AntigravityMonitor, workrooms: WorkroomManager, calendar: CalendarManager) {
         self.state = state
         self.monitor = monitor
+        self.workrooms = workrooms
+        self.calendar = calendar
 
         let rect = NSRect(x: 0, y: 0, width: panelWidth, height: panelHeight)
         panel = NotchPanel(
@@ -51,7 +55,7 @@ final class NotchWindowController {
         panel.hidesOnDeactivate = false
         panel.ignoresMouseEvents = false
 
-        let rootView = NotchIslandView(state: state, monitor: monitor)
+        let rootView = NotchIslandView(state: state, monitor: monitor, workrooms: workrooms, calendar: calendar)
         let hosting = NSHostingView(rootView: rootView)
         hosting.wantsLayer = true
         hosting.layer?.backgroundColor = NSColor.clear.cgColor
@@ -134,16 +138,56 @@ final class NotchWindowController {
 
     private func installTracking() {
         // NSEvent monitors already run on MainThread — zero async Task churn per mouse pixel
-        globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] event in
+        globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .keyDown]) { [weak self] event in
             MainActor.assumeIsolated {
-                self?.handlePointer(isDragging: event.type == .leftMouseDragged)
+                guard let self else { return }
+                if event.type == .keyDown {
+                    self.handleGlobalKeyDown(event)
+                } else {
+                    self.handlePointer(isDragging: event.type == .leftMouseDragged)
+                }
             }
         }
-        localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] event in
-            MainActor.assumeIsolated {
-                self?.handlePointer(isDragging: event.type == .leftMouseDragged)
+        localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .leftMouseDown, .keyDown]) { [weak self] event in
+            return MainActor.assumeIsolated {
+                guard let self else { return event }
+                if event.type == .leftMouseDown {
+                    if self.state.isExpanded && !self.panel.isKeyWindow {
+                        self.panel.makeKey()
+                    }
+                    return event
+                }
+                if event.type == .keyDown {
+                    if self.handleLocalKeyDown(event) {
+                        return nil
+                    }
+                    return event
+                }
+                self.handlePointer(isDragging: event.type == .leftMouseDragged)
+                return event
             }
-            return event
+        }
+    }
+
+    private func isCmdV(_ event: NSEvent) -> Bool {
+        let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        return mods == .command && event.charactersIgnoringModifiers?.lowercased() == "v"
+    }
+
+    private func handleLocalKeyDown(_ event: NSEvent) -> Bool {
+        guard state.isExpanded, state.activeTab == .shelf, isCmdV(event) else { return false }
+        state.pasteFromClipboardToShelf()
+        return true
+    }
+
+    private func handleGlobalKeyDown(_ event: NSEvent) {
+        guard state.isExpanded, state.activeTab == .shelf, !panel.isKeyWindow, isCmdV(event) else { return }
+        // Only trigger global Cmd+V when pointer is resting inside the expanded NotchIsland card
+        let pt = NSEvent.mouseLocation
+        let f = panel.frame
+        let inCard = abs(pt.x - f.midX) <= 275 && pt.y >= (f.maxY - 275) && pt.y <= (f.maxY + 10)
+        if inCard {
+            state.pasteFromClipboardToShelf()
         }
     }
 
@@ -206,6 +250,7 @@ final class NotchWindowController {
         guard state.isExpanded != expand else { return }
         if !expand {
             state.clearPreview()
+            state.isRoomExpanded = false
         }
         if expand && isDragging {
             state.activeTab = .shelf
@@ -234,6 +279,7 @@ final class NotchWindowController {
     }
 
     private func handlePointer(isDragging: Bool) {
+        if state.isRoomExpanded { return }
         guard let screen = screenForPointer() else { return }
         if !state.isExpanded {
             repositionToNotch(for: screen)

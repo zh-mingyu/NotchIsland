@@ -1,0 +1,507 @@
+import Foundation
+import SwiftUI
+import SQLite3
+
+struct CalendarTask: Identifiable, Equatable {
+    let id: Int
+    var title: String
+    var startDate: String   // "YYYY-MM-DD" (or ISO prefix)
+    var endDate: String?    // FullCalendar exclusive end date "YYYY-MM-DD" or nil
+    var allDay: Bool
+    var isCompleted: Bool
+    var colorHex: String
+
+    var startDayKey: String {
+        String(startDate.prefix(10))
+    }
+
+    var displayColor: Color {
+        isCompleted ? Color(hex: "#10B981") : Color(hex: colorHex)
+    }
+
+    var rawColor: Color {
+        Color(hex: colorHex)
+    }
+
+    /// Inclusive date check (FullCalendar stores all-day end_date as exclusive next day, e.g. 12-18..12-19 = only 12-18)
+    func occursOn(dayKey: String) -> Bool {
+        let s = startDayKey
+        guard !s.isEmpty else { return false }
+        if dayKey < s { return false }
+        if let eRaw = endDate, !eRaw.isEmpty {
+            let e = String(eRaw.prefix(10))
+            if e > s {
+                return dayKey < e
+            }
+        }
+        return dayKey == s
+    }
+}
+
+extension Color {
+    init(hex: String) {
+        let cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        var int: UInt64 = 0
+        Scanner(string: cleaned).scanHexInt64(&int)
+        let r, g, b: Double
+        switch cleaned.count {
+        case 6:
+            r = Double((int >> 16) & 0xFF) / 255.0
+            g = Double((int >> 8) & 0xFF) / 255.0
+            b = Double(int & 0xFF) / 255.0
+        default:
+            r = 0.31; g = 0.27; b = 0.90
+        }
+        self.init(red: r, green: g, blue: b)
+    }
+}
+
+@MainActor
+final class CalendarManager: ObservableObject {
+    @Published var tasks: [CalendarTask] = [] {
+        didSet { rebuildIndex() }
+    }
+    private var tasksByDayKey: [String: [CalendarTask]] = [:]
+    @Published var isFullCalendarPinned: Bool = false
+    @Published var navDirection: Int = 1
+    @Published var selectedDate: Date = Calendar.current.startOfDay(for: Date())
+    @Published var displayedMonth: Date = {
+        let cal = Calendar.current
+        let comps = cal.dateComponents([.year, .month], from: Date())
+        return cal.date(from: comps) ?? Date()
+    }()
+
+    static let presetColors: [(hex: String, name: String)] = [
+        ("#EF4444", "紧急"),
+        ("#F59E0B", "提醒"),
+        ("#4F46E5", "科研"),
+        ("#06B6D4", "事务"),
+        ("#10B981", "完成"),
+        ("#8B5CF6", "灵感")
+    ]
+
+    private let dbPath: String
+    private let ioQueue = DispatchQueue(label: "com.notchisland.calendar.io", qos: .userInitiated)
+    private var pollTimer: Timer?
+    private var lastModDate: Date?
+
+    private static let dayFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd"
+        f.locale = Locale(identifier: "en_US_POSIX")
+        return f
+    }()
+
+    init() {
+        let home = NSHomeDirectory()
+        let appSup = (home as NSString).appendingPathComponent("Library/Application Support/SDU软院效率中枢")
+        try? FileManager.default.createDirectory(atPath: appSup, withIntermediateDirectories: true)
+        self.dbPath = (appSup as NSString).appendingPathComponent("todo_calendar.db")
+        ensureSchema()
+        reload(force: true)
+
+        pollTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.reload(force: false)
+            }
+        }
+    }
+
+    func cleanup() {
+        pollTimer?.invalidate()
+    }
+
+    static func dayKey(_ date: Date) -> String {
+        dayFormatter.string(from: date)
+    }
+
+    static func dateFromKey(_ key: String) -> Date? {
+        dayFormatter.date(from: String(key.prefix(10)))
+    }
+
+    static func nextDayKey(_ key: String) -> String {
+        guard let d = dateFromKey(key),
+              let next = Calendar.current.date(byAdding: .day, value: 1, to: d) else {
+            return key
+        }
+        return dayKey(next)
+    }
+
+    private func rebuildIndex() {
+        var map: [String: [CalendarTask]] = [:]
+        let cal = Calendar.current
+        for t in tasks {
+            let s = t.startDayKey
+            guard !s.isEmpty else { continue }
+            if let eRaw = t.endDate, !eRaw.isEmpty {
+                let e = String(eRaw.prefix(10))
+                if e > s, let sDate = Self.dateFromKey(s), let eDate = Self.dateFromKey(e) {
+                    var cur = sDate
+                    var steps = 0
+                    while cur < eDate && steps < 60 {
+                        map[Self.dayKey(cur), default: []].append(t)
+                        guard let next = cal.date(byAdding: .day, value: 1, to: cur) else { break }
+                        cur = next
+                        steps += 1
+                    }
+                    continue
+                }
+            }
+            map[s, default: []].append(t)
+        }
+        for key in map.keys {
+            map[key]?.sort { a, b in
+                if a.isCompleted != b.isCompleted { return !a.isCompleted }
+                if a.colorHex != b.colorHex { return a.colorHex < b.colorHex }
+                return a.id < b.id
+            }
+        }
+        tasksByDayKey = map
+    }
+
+    func tasks(forDayKey key: String) -> [CalendarTask] {
+        tasksByDayKey[key] ?? []
+    }
+
+    func tasks(on date: Date) -> [CalendarTask] {
+        tasksByDayKey[Self.dayKey(date)] ?? []
+    }
+
+    /// Upcoming incomplete tasks strictly after today (within next 30 days) for DDL countdown strip
+    func upcomingDDLs(limit: Int = 5) -> [(task: CalendarTask, daysLeft: Int)] {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        let todayKey = Self.dayKey(today)
+        var out: [(CalendarTask, Int)] = []
+        for t in tasks where !t.isCompleted {
+            let s = t.startDayKey
+            guard s > todayKey, let d = Self.dateFromKey(s) else { continue }
+            let diff = cal.dateComponents([.day], from: today, to: d).day ?? 0
+            if diff >= 1 && diff <= 30 {
+                out.append((t, diff))
+            }
+        }
+        out.sort { a, b in
+            if a.1 != b.1 { return a.1 < b.1 }
+            // Prioritize red (#EF4444) exams/DDLs
+            let aRed = a.0.colorHex.uppercased() == "#EF4444"
+            let bRed = b.0.colorHex.uppercased() == "#EF4444"
+            if aRed != bRed { return aRed }
+            return a.0.id < b.0.id
+        }
+        return Array(out.prefix(limit))
+    }
+
+    func selectDate(_ date: Date) {
+        let d = Calendar.current.startOfDay(for: date)
+        selectedDate = d
+        let cal = Calendar.current
+        if !cal.isDate(d, equalTo: displayedMonth, toGranularity: .month) {
+            let comps = cal.dateComponents([.year, .month], from: d)
+            if let m = cal.date(from: comps) {
+                displayedMonth = m
+            }
+        }
+    }
+
+    func shiftMonth(by delta: Int) {
+        navDirection = delta >= 0 ? 1 : -1
+        if let next = Calendar.current.date(byAdding: .month, value: delta, to: displayedMonth) {
+            displayedMonth = next
+        }
+    }
+
+    func shiftWeek(by delta: Int) {
+        navDirection = delta >= 0 ? 1 : -1
+        if let next = Calendar.current.date(byAdding: .day, value: delta * 7, to: selectedDate) {
+            selectDate(next)
+        }
+    }
+
+    func jumpToToday() {
+        let today = Calendar.current.startOfDay(for: Date())
+        selectedDate = today
+        let comps = Calendar.current.dateComponents([.year, .month], from: today)
+        if let m = Calendar.current.date(from: comps) {
+            displayedMonth = m
+        }
+    }
+
+    // MARK: - SQLite Operations
+
+    private func ensureSchema() {
+        let path = dbPath
+        ioQueue.async {
+            var db: OpaquePointer?
+            guard sqlite3_open(path, &db) == SQLITE_OK, let handle = db else {
+                if let db { sqlite3_close(db) }
+                return
+            }
+            defer { sqlite3_close(handle) }
+            sqlite3_busy_timeout(handle, 1000)
+            let sql = """
+            CREATE TABLE IF NOT EXISTS tasks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                start_date TEXT NOT NULL,
+                end_date TEXT,
+                all_day BOOLEAN DEFAULT 1,
+                is_completed BOOLEAN DEFAULT 0,
+                color_hex TEXT DEFAULT '#4F46E5'
+            );
+            """
+            sqlite3_exec(handle, sql, nil, nil, nil)
+        }
+    }
+
+    func reload(force: Bool) {
+        let path = dbPath
+        let prevMod = lastModDate
+        ioQueue.async { [weak self] in
+            guard let attrs = try? FileManager.default.attributesOfItem(atPath: path),
+                  let mdate = attrs[.modificationDate] as? Date else { return }
+            if !force, let prev = prevMod, prev == mdate { return }
+
+            var db: OpaquePointer?
+            guard sqlite3_open_v2("file:\(path)?mode=ro", &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nil) == SQLITE_OK,
+                  let handle = db else {
+                if let db { sqlite3_close(db) }
+                return
+            }
+            defer { sqlite3_close(handle) }
+            sqlite3_busy_timeout(handle, 800)
+
+            let sql = "SELECT id, title, start_date, end_date, all_day, is_completed, color_hex FROM tasks ORDER BY start_date ASC, id ASC"
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(handle, sql, -1, &stmt, nil) == SQLITE_OK, let s = stmt else { return }
+            defer { sqlite3_finalize(s) }
+
+            var loaded: [CalendarTask] = []
+            while sqlite3_step(s) == SQLITE_ROW {
+                let id = Int(sqlite3_column_int(s, 0))
+                let title = sqlite3_column_text(s, 1).map { String(cString: $0) } ?? ""
+                let start = sqlite3_column_text(s, 2).map { String(cString: $0) } ?? ""
+                let end = sqlite3_column_text(s, 3).map { String(cString: $0) }
+                let allDay = sqlite3_column_int(s, 4) != 0
+                let comp = sqlite3_column_int(s, 5) != 0
+                let color = sqlite3_column_text(s, 6).map { String(cString: $0) } ?? "#4F46E5"
+                loaded.append(CalendarTask(
+                    id: id,
+                    title: title,
+                    startDate: start,
+                    endDate: (end?.isEmpty == true) ? nil : end,
+                    allDay: allDay,
+                    isCompleted: comp,
+                    colorHex: color.isEmpty ? "#4F46E5" : color
+                ))
+            }
+
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.lastModDate = mdate
+                if loaded != self.tasks {
+                    self.tasks = loaded
+                }
+            }
+        }
+    }
+
+    func addTask(title: String, date: Date, colorHex: String) {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let startKey = Self.dayKey(date)
+        let endKey = Self.nextDayKey(startKey)
+        let path = dbPath
+
+        ioQueue.async { [weak self] in
+            var db: OpaquePointer?
+            guard sqlite3_open(path, &db) == SQLITE_OK, let handle = db else {
+                if let db { sqlite3_close(db) }
+                return
+            }
+            defer { sqlite3_close(handle) }
+            sqlite3_busy_timeout(handle, 1000)
+
+            let sql = "INSERT INTO tasks (title, start_date, end_date, all_day, is_completed, color_hex) VALUES (?, ?, ?, 1, 0, ?)"
+            var stmt: OpaquePointer?
+            if sqlite3_prepare_v2(handle, sql, -1, &stmt, nil) == SQLITE_OK, let s = stmt {
+                defer { sqlite3_finalize(s) }
+                let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+                sqlite3_bind_text(s, 1, trimmed, -1, transient)
+                sqlite3_bind_text(s, 2, startKey, -1, transient)
+                sqlite3_bind_text(s, 3, endKey, -1, transient)
+                sqlite3_bind_text(s, 4, colorHex, -1, transient)
+                sqlite3_step(s)
+            }
+            DispatchQueue.main.async {
+                self?.reload(force: true)
+            }
+        }
+    }
+
+    func toggleTask(_ task: CalendarTask) {
+        let newState = !task.isCompleted
+        // Optimistic UI update
+        if let idx = tasks.firstIndex(where: { $0.id == task.id }) {
+            tasks[idx].isCompleted = newState
+        }
+        let tid = task.id
+        let path = dbPath
+        ioQueue.async { [weak self] in
+            var db: OpaquePointer?
+            guard sqlite3_open(path, &db) == SQLITE_OK, let handle = db else {
+                if let db { sqlite3_close(db) }
+                return
+            }
+            defer { sqlite3_close(handle) }
+            sqlite3_busy_timeout(handle, 1000)
+
+            var stmt: OpaquePointer?
+            if sqlite3_prepare_v2(handle, "UPDATE tasks SET is_completed = ? WHERE id = ?", -1, &stmt, nil) == SQLITE_OK, let s = stmt {
+                defer { sqlite3_finalize(s) }
+                sqlite3_bind_int(s, 1, newState ? 1 : 0)
+                sqlite3_bind_int(s, 2, Int32(tid))
+                sqlite3_step(s)
+            }
+            DispatchQueue.main.async {
+                self?.reload(force: true)
+            }
+        }
+    }
+
+    func updateTaskColor(id: Int, colorHex: String) {
+        if let idx = tasks.firstIndex(where: { $0.id == id }) {
+            tasks[idx].colorHex = colorHex
+        }
+        let path = dbPath
+        ioQueue.async { [weak self] in
+            var db: OpaquePointer?
+            guard sqlite3_open(path, &db) == SQLITE_OK, let handle = db else {
+                if let db { sqlite3_close(db) }
+                return
+            }
+            defer { sqlite3_close(handle) }
+            sqlite3_busy_timeout(handle, 1000)
+
+            let sql = "UPDATE tasks SET color_hex = ? WHERE id = ?"
+            var stmt: OpaquePointer?
+            if sqlite3_prepare_v2(handle, sql, -1, &stmt, nil) == SQLITE_OK, let s = stmt {
+                defer { sqlite3_finalize(s) }
+                let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+                sqlite3_bind_text(s, 1, colorHex, -1, transient)
+                sqlite3_bind_int(s, 2, Int32(id))
+                sqlite3_step(s)
+            }
+            DispatchQueue.main.async {
+                self?.reload(force: true)
+            }
+        }
+    }
+
+    func updateTask(id: Int, title: String, colorHex: String, startDate: Date) {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let startKey = Self.dayKey(startDate)
+        let endKey = Self.nextDayKey(startKey)
+        if let idx = tasks.firstIndex(where: { $0.id == id }) {
+            tasks[idx].title = trimmed
+            tasks[idx].colorHex = colorHex
+            tasks[idx].startDate = startKey
+            tasks[idx].endDate = endKey
+        }
+        let path = dbPath
+        ioQueue.async { [weak self] in
+            var db: OpaquePointer?
+            guard sqlite3_open(path, &db) == SQLITE_OK, let handle = db else {
+                if let db { sqlite3_close(db) }
+                return
+            }
+            defer { sqlite3_close(handle) }
+            sqlite3_busy_timeout(handle, 1000)
+
+            let sql = "UPDATE tasks SET title = ?, color_hex = ?, start_date = ?, end_date = ? WHERE id = ?"
+            var stmt: OpaquePointer?
+            if sqlite3_prepare_v2(handle, sql, -1, &stmt, nil) == SQLITE_OK, let s = stmt {
+                defer { sqlite3_finalize(s) }
+                let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+                sqlite3_bind_text(s, 1, trimmed, -1, transient)
+                sqlite3_bind_text(s, 2, colorHex, -1, transient)
+                sqlite3_bind_text(s, 3, startKey, -1, transient)
+                sqlite3_bind_text(s, 4, endKey, -1, transient)
+                sqlite3_bind_int(s, 5, Int32(id))
+                sqlite3_step(s)
+            }
+            DispatchQueue.main.async {
+                self?.reload(force: true)
+            }
+        }
+    }
+
+    func moveTask(id: Int, to targetDate: Date) {
+        guard let existing = tasks.first(where: { $0.id == id }) else { return }
+        // Preserve multi-day span length if task spanned multiple days
+        var spanDays = 1
+        if let sDate = Self.dateFromKey(existing.startDayKey),
+           let eRaw = existing.endDate,
+           let eDate = Self.dateFromKey(eRaw) {
+            spanDays = max(1, Calendar.current.dateComponents([.day], from: sDate, to: eDate).day ?? 1)
+        }
+        let newStart = Self.dayKey(targetDate)
+        let newEndDate = Calendar.current.date(byAdding: .day, value: spanDays, to: targetDate) ?? targetDate
+        let newEnd = Self.dayKey(newEndDate)
+
+        if let idx = tasks.firstIndex(where: { $0.id == id }) {
+            tasks[idx].startDate = newStart
+            tasks[idx].endDate = newEnd
+        }
+
+        let path = dbPath
+        ioQueue.async { [weak self] in
+            var db: OpaquePointer?
+            guard sqlite3_open(path, &db) == SQLITE_OK, let handle = db else {
+                if let db { sqlite3_close(db) }
+                return
+            }
+            defer { sqlite3_close(handle) }
+            sqlite3_busy_timeout(handle, 1000)
+
+            let sql = "UPDATE tasks SET start_date = ?, end_date = ? WHERE id = ?"
+            var stmt: OpaquePointer?
+            if sqlite3_prepare_v2(handle, sql, -1, &stmt, nil) == SQLITE_OK, let s = stmt {
+                defer { sqlite3_finalize(s) }
+                let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+                sqlite3_bind_text(s, 1, newStart, -1, transient)
+                sqlite3_bind_text(s, 2, newEnd, -1, transient)
+                sqlite3_bind_int(s, 3, Int32(id))
+                sqlite3_step(s)
+            }
+            DispatchQueue.main.async {
+                self?.reload(force: true)
+            }
+        }
+    }
+
+    func deleteTask(id: Int) {
+        tasks.removeAll { $0.id == id }
+        let path = dbPath
+        ioQueue.async { [weak self] in
+            var db: OpaquePointer?
+            guard sqlite3_open(path, &db) == SQLITE_OK, let handle = db else {
+                if let db { sqlite3_close(db) }
+                return
+            }
+            defer { sqlite3_close(handle) }
+            sqlite3_busy_timeout(handle, 1000)
+
+            var stmt: OpaquePointer?
+            if sqlite3_prepare_v2(handle, "DELETE FROM tasks WHERE id = ?", -1, &stmt, nil) == SQLITE_OK, let s = stmt {
+                defer { sqlite3_finalize(s) }
+                sqlite3_bind_int(s, 1, Int32(id))
+                sqlite3_step(s)
+            }
+            DispatchQueue.main.async {
+                self?.reload(force: true)
+            }
+        }
+    }
+}
