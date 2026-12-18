@@ -1,0 +1,58 @@
+name: Build & Release NotchIsland
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-26
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Ensure macOS 26 SDK
+        run: |
+          SDK_VER=$(xcrun --show-sdk-version || echo "0")
+          echo "Default macOS SDK: $SDK_VER"
+          if [[ "${SDK_VER%%.*}" -lt 26 ]]; then
+            for x in /Applications/Xcode*26*.app /Applications/Xcode*.app; do
+              if [[ -d "$x" ]]; then
+                sudo xcode-select -s "$x/Contents/Developer"
+                SDK_VER=$(xcrun --show-sdk-version || echo "0")
+                echo "Switched to $x (SDK $SDK_VER)"
+                [[ "${SDK_VER%%.*}" -ge 26 ]] && break
+              fi
+            done
+          fi
+          swiftc --version
+
+      - name: Build NotchIsland.app & Package NotchIsland.zip
+        env:
+          APP_VERSION: ${{ github.ref_name }}
+        run: |
+          chmod +x build_and_run.sh
+          ./build_and_run.sh --build-only
+          ditto -c -k --sequesterRsrc --keepParent NotchIsland.app NotchIsland.zip
+          ls -lh NotchIsland.zip
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "$TAG" != v* ]]; then
+            TAG="v1.1.0"
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" NotchIsland.zip --clobber
+          else
+            gh release create "$TAG" NotchIsland.zip \
+              --title "NotchIsland ${TAG}" \
+              --generate-notes
+          fi

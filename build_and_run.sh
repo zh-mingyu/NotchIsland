@@ -7,7 +7,10 @@ BIN="$APP/Contents/MacOS/NotchIsland"
 
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
-cat > "$APP/Contents/Info.plist" << 'EOF'
+APP_VER="${APP_VERSION:-1.1.0}"
+APP_VER="${APP_VER#v}"
+
+cat > "$APP/Contents/Info.plist" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -19,9 +22,9 @@ cat > "$APP/Contents/Info.plist" << 'EOF'
     <key>CFBundleName</key>
     <string>NotchIsland</string>
     <key>CFBundleVersion</key>
-    <string>1.0</string>
+    <string>${APP_VER}</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0</string>
+    <string>${APP_VER}</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>
@@ -69,6 +72,11 @@ swiftc \
 
 # Sign BEFORE launching so macOS TCC / Accessibility identity matches the running binary
 codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || true
+
+if [[ "${1:-}" == "--build-only" ]]; then
+  echo "✅ Built $APP (version $APP_VER, skipped launch)."
+  exit 0
+fi
 
 # Kill any previous instance cleanly (including legacy standalone prototypes)
 pkill -x NotchIsland 2>/dev/null || true
