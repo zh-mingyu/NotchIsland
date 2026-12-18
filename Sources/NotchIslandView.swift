@@ -211,9 +211,14 @@ struct NotchIslandView: View {
                     .frame(width: 540, height: 262)
                     .adaptiveLiquidGlass(in: RoundedRectangle(cornerRadius: 28, style: .continuous))
                     .padding(.top, 4)
-                    .offset(y: state.isExpanded ? 0 : -10)
+                    .offset(y: (state.isExpanded || state.instantExpand) ? 0 : -10)
                     .opacity(state.isExpanded ? 1 : 0)
-                    .animation(.easeOut(duration: state.isExpanded ? 0.16 : 0.14), value: state.isExpanded)
+                    .animation(
+                        state.instantExpand
+                            ? .easeOut(duration: 0.10)
+                            : .easeOut(duration: state.isExpanded ? 0.16 : 0.14),
+                        value: state.isExpanded
+                    )
                     .allowsHitTesting(state.isExpanded)
             }
             .onDrop(of: [.fileURL], isTargeted: $state.isDropTargeted) { providers in

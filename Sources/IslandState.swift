@@ -64,6 +64,7 @@ struct ClipItem: Identifiable, Equatable {
 @MainActor
 final class IslandState: ObservableObject {
     @Published var isExpanded: Bool = false
+    @Published var instantExpand: Bool = false
     @Published var isRoomExpanded: Bool = false
     @Published var selectedRoomId: String? = nil
     @Published var isPinned: Bool = false

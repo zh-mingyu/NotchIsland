@@ -24,9 +24,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         workroomController = WorkroomWindowController(state: islandState, manager: workrooms)
         workroomController?.onReturnToIsland = { [weak self] in
             guard let self else { return }
+            self.islandState.instantExpand = true
             self.islandState.activeTab = .rooms
             self.islandState.isExpanded = true
             self.controller?.panel.ignoresMouseEvents = false
+            DispatchQueue.main.async { [weak self] in
+                self?.islandState.instantExpand = false
+            }
         }
         islandState.onPopOutRoom = { [weak self] fid in
             guard let self else { return }
@@ -37,9 +41,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         calendarController = CalendarWindowController(state: islandState, calendarManager: calendarManager)
         calendarController?.onReturnToIsland = { [weak self] in
             guard let self else { return }
+            self.islandState.instantExpand = true
             self.islandState.activeTab = .calendar
             self.islandState.isExpanded = true
             self.controller?.panel.ignoresMouseEvents = false
+            DispatchQueue.main.async { [weak self] in
+                self?.islandState.instantExpand = false
+            }
         }
         islandState.onExpandCalendar = { [weak self] in
             guard let self else { return }

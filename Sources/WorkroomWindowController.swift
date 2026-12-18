@@ -329,14 +329,66 @@ final class WorkroomWindowController: NSObject, NSWindowDelegate, WKNavigationDe
             return
         }
 
-        if returnToIsland {
-            // Instant orderOut before NotchIsland blooms in: zero dual-glass compositing stutter!
-            p.orderOut(nil)
-            p.ignoresMouseEvents = false
-            cardView?.layer?.removeAllAnimations()
-            cardView?.layer?.transform = CATransform3DIdentity
-            state.isRoomExpanded = false
-            onReturnToIsland?()
+        p.ignoresMouseEvents = true
+        if returnToIsland, let layer = cardView?.layer {
+            // True 120Hz Dynamic Island Big -> Small morph (zero dual-glass overlap!)
+            let b = layer.bounds
+            if b.width > 0 && layer.anchorPoint != CGPoint(x: 0.5, y: 1.0) {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                layer.anchorPoint = CGPoint(x: 0.5, y: 1.0)
+                layer.position = CGPoint(x: padX + b.width / 2, y: padBottom + b.height)
+                CATransaction.commit()
+            }
+            let dur: CFTimeInterval = 0.18
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.065) { [weak self] in
+                guard let self else { return }
+                self.state.isRoomExpanded = false
+                self.onReturnToIsland?()
+            }
+
+            CATransaction.begin()
+            CATransaction.setCompletionBlock { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.panel?.orderOut(nil)
+                    self?.panel?.ignoresMouseEvents = false
+                    self?.cardView?.layer?.removeAllAnimations()
+                    self?.cardView?.layer?.opacity = 1.0
+                    self?.cardView?.layer?.transform = CATransform3DIdentity
+                    self?.webView?.layer?.removeAllAnimations()
+                    self?.webView?.layer?.opacity = 1.0
+                }
+            }
+            let shrink = CABasicAnimation(keyPath: "transform")
+            shrink.fromValue = CATransform3DIdentity
+            shrink.toValue = CATransform3DMakeScale(540.0 / cardW, 262.0 / cardH, 1.0)
+            shrink.duration = dur
+            shrink.timingFunction = CAMediaTimingFunction(controlPoints: 0.25, 0.9, 0.3, 1.0)
+            shrink.fillMode = .forwards
+            shrink.isRemovedOnCompletion = false
+            layer.add(shrink, forKey: "roomMorphReturn")
+
+            let cardFade = CABasicAnimation(keyPath: "opacity")
+            cardFade.fromValue = 1.0
+            cardFade.toValue = 0.0
+            cardFade.beginTime = CACurrentMediaTime() + 0.06
+            cardFade.duration = dur - 0.06
+            cardFade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            cardFade.fillMode = .forwards
+            cardFade.isRemovedOnCompletion = false
+            layer.add(cardFade, forKey: "roomCardFadeOut")
+
+            if let webLayer = webView?.layer {
+                let innerFade = CABasicAnimation(keyPath: "opacity")
+                innerFade.fromValue = 1.0
+                innerFade.toValue = 0.0
+                innerFade.duration = 0.09
+                innerFade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                innerFade.fillMode = .forwards
+                innerFade.isRemovedOnCompletion = false
+                webLayer.add(innerFade, forKey: "roomInnerFade")
+            }
+            CATransaction.commit()
             return
         }
 
