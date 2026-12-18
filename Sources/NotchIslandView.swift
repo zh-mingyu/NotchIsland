@@ -216,7 +216,7 @@ struct NotchIslandView: View {
                     .opacity(state.isExpanded ? 1 : 0)
                     .animation(
                         state.instantExpand
-                            ? .easeOut(duration: 0.10)
+                            ? nil
                             : .easeOut(duration: state.isExpanded ? 0.16 : 0.14),
                         value: state.isExpanded
                     )

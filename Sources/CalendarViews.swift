@@ -403,6 +403,19 @@ struct NotchCalendarCompactView: View {
                                     Button(task.isCompleted ? "标记未完成" : "标记已完成") {
                                         cal.toggleTask(task)
                                     }
+                                    Button("复制到明天") {
+                                        if let base = CalendarManager.dateFromKey(task.startDayKey),
+                                           let next = Calendar.current.date(byAdding: .day, value: 1, to: base) {
+                                            cal.duplicateTask(id: task.id, to: next)
+                                        }
+                                    }
+                                    Button("再复制一份") {
+                                        cal.duplicateTask(id: task.id)
+                                    }
+                                    Button("复制文字") {
+                                        NSPasteboard.general.clearContents()
+                                        NSPasteboard.general.setString(task.title, forType: .string)
+                                    }
                                     Divider()
                                     Button("删除", role: .destructive) {
                                         cal.deleteTask(id: task.id)
@@ -616,18 +629,22 @@ struct FullMonthCalendarView: View {
             ZStack {
                 CalendarMonthStageView(
                     cal: cal,
+                    isActive: mode == .month,
                     onAdd: { openAdd(for: $0) },
                     onEdit: { openEdit($0) }
                 )
                 .opacity(mode == .month ? 1 : 0)
+                .zIndex(mode == .month ? 1 : 0)
                 .allowsHitTesting(mode == .month)
 
                 CalendarWeekStageView(
                     cal: cal,
+                    isActive: mode == .week,
                     onAdd: { openAdd(for: $0) },
                     onEdit: { openEdit($0) }
                 )
                 .opacity(mode == .week ? 1 : 0)
+                .zIndex(mode == .week ? 1 : 0)
                 .allowsHitTesting(mode == .week)
             }
             .animation(.easeInOut(duration: 0.16), value: mode)
@@ -701,6 +718,17 @@ struct FullMonthCalendarView: View {
                 .padding(.horizontal, 9)
                 .padding(.vertical, 5)
                 .background(Capsule().fill(Color.green.opacity(0.14)))
+                .buttonStyle(.plain)
+
+                Button("复制") {
+                    cal.duplicateTask(id: t.id)
+                    closeEditor()
+                }
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(.accentColor)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(Capsule().fill(Color.accentColor.opacity(0.14)))
                 .buttonStyle(.plain)
 
                 Button("删除") {
@@ -782,19 +810,31 @@ struct FullMonthCalendarView: View {
 
 @MainActor
 private func sharedHandleTaskDrop(cal: CalendarManager, providers: [NSItemProvider], to date: Date) -> Bool {
+    let isCopy = NSEvent.modifierFlags.contains(.option)
+    if let tid = cal.draggingTaskId {
+        cal.draggingTaskId = nil
+        if isCopy {
+            cal.duplicateTask(id: tid, to: date)
+        } else {
+            cal.moveTask(id: tid, to: date)
+        }
+        return true
+    }
     guard let p = providers.first else { return false }
-    p.loadItem(forTypeIdentifier: UTType.plainText.identifier, options: nil) { item, _ in
-        let raw: String?
-        if let s = item as? String { raw = s }
-        else if let d = item as? Data { raw = String(data: d, encoding: .utf8) }
-        else { raw = nil }
-        if let str = raw, str.hasPrefix("task:"), let tid = Int(str.dropFirst(5)) {
+    if p.canLoadObject(ofClass: NSString.self) {
+        _ = p.loadObject(ofClass: NSString.self) { obj, _ in
+            guard let str = obj as? String, str.hasPrefix("task:"), let tid = Int(str.dropFirst(5)) else { return }
             Task { @MainActor in
-                cal.moveTask(id: tid, to: date)
+                if isCopy {
+                    cal.duplicateTask(id: tid, to: date)
+                } else {
+                    cal.moveTask(id: tid, to: date)
+                }
             }
         }
+        return true
     }
-    return true
+    return false
 }
 
 @MainActor
@@ -814,6 +854,20 @@ private func sharedTaskContextMenu(cal: CalendarManager, task: CalendarTask, onE
         cal.toggleTask(task)
     }
     Divider()
+    Button("复制到明天") {
+        if let base = CalendarManager.dateFromKey(task.startDayKey),
+           let next = Calendar.current.date(byAdding: .day, value: 1, to: base) {
+            cal.duplicateTask(id: task.id, to: next)
+        }
+    }
+    Button("再复制一份") {
+        cal.duplicateTask(id: task.id)
+    }
+    Button("复制文字") {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(task.title, forType: .string)
+    }
+    Divider()
     Button("删除", role: .destructive) {
         cal.deleteTask(id: task.id)
     }
@@ -821,6 +875,7 @@ private func sharedTaskContextMenu(cal: CalendarManager, task: CalendarTask, onE
 
 private struct CalendarMonthStageView: View {
     @ObservedObject var cal: CalendarManager
+    var isActive: Bool
     var onAdd: (Date) -> Void
     var onEdit: (CalendarTask) -> Void
 
@@ -920,7 +975,7 @@ private struct CalendarMonthStageView: View {
         .onTapGesture {
             cal.selectDate(cell.date)
         }
-        .onDrop(of: [UTType.plainText], isTargeted: Binding(
+        .onDrop(of: isActive ? [UTType.utf8PlainText, UTType.plainText, UTType.text] : [], isTargeted: Binding(
             get: { dropTargetDayKey == cell.id },
             set: { hit in dropTargetDayKey = hit ? cell.id : (dropTargetDayKey == cell.id ? nil : dropTargetDayKey) }
         )) { providers in
@@ -984,7 +1039,8 @@ private struct CalendarMonthStageView: View {
             onEdit(task)
         }
         .onDrag {
-            NSItemProvider(object: "task:\(task.id)" as NSString)
+            cal.draggingTaskId = task.id
+            return NSItemProvider(object: "task:\(task.id)" as NSString)
         }
         .contextMenu { sharedTaskContextMenu(cal: cal, task: task, onEdit: onEdit) }
     }
@@ -1065,7 +1121,8 @@ private struct CalendarMonthStageView: View {
                                 onEdit(task)
                             }
                             .onDrag {
-                                NSItemProvider(object: "task:\(task.id)" as NSString)
+                                cal.draggingTaskId = task.id
+                                return NSItemProvider(object: "task:\(task.id)" as NSString)
                             }
                             .contextMenu { sharedTaskContextMenu(cal: cal, task: task, onEdit: onEdit) }
                         }
@@ -1141,6 +1198,7 @@ private struct CalendarMonthStageView: View {
 
 private struct CalendarWeekStageView: View {
     @ObservedObject var cal: CalendarManager
+    var isActive: Bool
     var onAdd: (Date) -> Void
     var onEdit: (CalendarTask) -> Void
 
@@ -1241,7 +1299,8 @@ private struct CalendarWeekStageView: View {
                             onEdit(task)
                         }
                         .onDrag {
-                            NSItemProvider(object: "task:\(task.id)" as NSString)
+                            cal.draggingTaskId = task.id
+                            return NSItemProvider(object: "task:\(task.id)" as NSString)
                         }
                         .contextMenu { sharedTaskContextMenu(cal: cal, task: task, onEdit: onEdit) }
                     }
@@ -1261,7 +1320,7 @@ private struct CalendarWeekStageView: View {
                         )
                 )
         )
-        .onDrop(of: [UTType.plainText], isTargeted: Binding(
+        .onDrop(of: isActive ? [UTType.utf8PlainText, UTType.plainText, UTType.text] : [], isTargeted: Binding(
             get: { dropTargetDayKey == cell.id },
             set: { hit in dropTargetDayKey = hit ? cell.id : (dropTargetDayKey == cell.id ? nil : dropTargetDayKey) }
         )) { providers in

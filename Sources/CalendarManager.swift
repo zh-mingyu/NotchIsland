@@ -64,6 +64,7 @@ final class CalendarManager: ObservableObject {
     private var tasksByDayKey: [String: [CalendarTask]] = [:]
     @Published var isFullCalendarPinned: Bool = false
     @Published var navDirection: Int = 1
+    var draggingTaskId: Int? = nil
     @Published var selectedDate: Date = Calendar.current.startOfDay(for: Date())
     @Published var displayedMonth: Date = {
         let cal = Calendar.current
@@ -429,6 +430,51 @@ final class CalendarManager: ObservableObject {
                 sqlite3_bind_text(s, 3, startKey, -1, transient)
                 sqlite3_bind_text(s, 4, endKey, -1, transient)
                 sqlite3_bind_int(s, 5, Int32(id))
+                sqlite3_step(s)
+            }
+            DispatchQueue.main.async {
+                self?.reload(force: true)
+            }
+        }
+    }
+
+    func duplicateTask(id: Int, to targetDate: Date? = nil) {
+        guard let existing = tasks.first(where: { $0.id == id }) else { return }
+        let destDate: Date = {
+            if let t = targetDate { return t }
+            return Self.dateFromKey(existing.startDayKey) ?? selectedDate
+        }()
+        var spanDays = 1
+        if let sDate = Self.dateFromKey(existing.startDayKey),
+           let eRaw = existing.endDate,
+           let eDate = Self.dateFromKey(eRaw) {
+            spanDays = max(1, Calendar.current.dateComponents([.day], from: sDate, to: eDate).day ?? 1)
+        }
+        let startKey = Self.dayKey(destDate)
+        let endDate = Calendar.current.date(byAdding: .day, value: spanDays, to: destDate) ?? destDate
+        let endKey = Self.dayKey(endDate)
+        let title = existing.title
+        let colorHex = existing.colorHex
+        let path = dbPath
+
+        ioQueue.async { [weak self] in
+            var db: OpaquePointer?
+            guard sqlite3_open(path, &db) == SQLITE_OK, let handle = db else {
+                if let db { sqlite3_close(db) }
+                return
+            }
+            defer { sqlite3_close(handle) }
+            sqlite3_busy_timeout(handle, 1000)
+
+            let sql = "INSERT INTO tasks (title, start_date, end_date, all_day, is_completed, color_hex) VALUES (?, ?, ?, 1, 0, ?)"
+            var stmt: OpaquePointer?
+            if sqlite3_prepare_v2(handle, sql, -1, &stmt, nil) == SQLITE_OK, let s = stmt {
+                defer { sqlite3_finalize(s) }
+                let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+                sqlite3_bind_text(s, 1, title, -1, transient)
+                sqlite3_bind_text(s, 2, startKey, -1, transient)
+                sqlite3_bind_text(s, 3, endKey, -1, transient)
+                sqlite3_bind_text(s, 4, colorHex, -1, transient)
                 sqlite3_step(s)
             }
             DispatchQueue.main.async {

@@ -248,6 +248,54 @@ final class NotchWindowController {
         previewPanel.setFrame(NSRect(x: x, y: y, width: previewWidth, height: previewHeight), display: true)
     }
 
+    /// Direct 0.7× Q-tan elastic snap-in when returning from expanded Rooms / Full Calendar
+    func returnFromExpandedStage(to tab: IslandTab) {
+        repositionToNotch()
+        state.isRoomExpanded = false
+        state.instantExpand = true
+        state.activeTab = tab
+        state.isExpanded = true
+        panel.ignoresMouseEvents = false
+        lastIgnoresMouse = false
+
+        if let layer = hostingView?.layer {
+            let bounds = layer.bounds
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            if bounds.width > 0 && layer.anchorPoint != CGPoint(x: 0.5, y: 1.0) {
+                layer.anchorPoint = CGPoint(x: 0.5, y: 1.0)
+                layer.position = CGPoint(x: bounds.midX, y: bounds.maxY)
+            }
+            layer.removeAnimation(forKey: "islandSpring")
+            layer.removeAnimation(forKey: "islandReturnFade")
+            layer.opacity = 1.0
+            layer.transform = CATransform3DIdentity
+            CATransaction.commit()
+
+            // 0.7× Q-tan inward spring: catches big-stage momentum cleanly & lands with subtle elastic snap
+            let spring = CASpringAnimation(keyPath: "transform")
+            spring.mass = 0.66
+            spring.stiffness = 410
+            spring.damping = 24.2
+            spring.initialVelocity = 1.6
+            spring.duration = spring.settlingDuration
+            spring.fromValue = CATransform3DMakeScale(1.16, 1.18, 1.0)
+            spring.toValue = CATransform3DIdentity
+            layer.add(spring, forKey: "islandSpring")
+
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0.0
+            fade.toValue = 1.0
+            fade.duration = 0.08
+            fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            layer.add(fade, forKey: "islandReturnFade")
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            self?.state.instantExpand = false
+        }
+    }
+
     private func setExpanded(_ expand: Bool, isDragging: Bool = false) {
         guard state.isExpanded != expand else { return }
         if !expand {

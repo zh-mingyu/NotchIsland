@@ -88,9 +88,7 @@ final class CalendarWindowController: NSObject, NSWindowDelegate {
 
         p.ignoresMouseEvents = true
         if returnToIsland, let layer = cardView?.layer {
-            // True 120Hz Dynamic Island Big -> Small morph:
-            // 1) Shrink cardView smoothly into exact 540×262 footprint (only ONE glass window on screen!)
-            // 2) At arrival, swap seamlessly to NotchIsland at 540×262 with zero double-animation!
+            // Direct & decisive collapse: big shell zips inward in 0.09s while NotchIsland immediately catches momentum with 0.7× Q-tan!
             let b = layer.bounds
             if b.width > 0 && layer.anchorPoint != CGPoint(x: 0.5, y: 1.0) {
                 CATransaction.begin()
@@ -99,14 +97,11 @@ final class CalendarWindowController: NSObject, NSWindowDelegate {
                 layer.position = CGPoint(x: padX + b.width / 2, y: padBottom + b.height)
                 CATransaction.commit()
             }
-            let dur: CFTimeInterval = 0.18
-            // Start NotchIsland gentle opacity crossfade (zero vertical jump!) right at the midpoint of the shrink
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.065) { [weak self] in
-                guard let self else { return }
-                self.state.isRoomExpanded = false
-                self.onReturnToIsland?()
-            }
 
+            state.isRoomExpanded = false
+            onReturnToIsland?()
+
+            let dur: CFTimeInterval = 0.09
             CATransaction.begin()
             CATransaction.setCompletionBlock { [weak self] in
                 MainActor.assumeIsolated {
@@ -115,39 +110,25 @@ final class CalendarWindowController: NSObject, NSWindowDelegate {
                     self?.cardView?.layer?.removeAllAnimations()
                     self?.cardView?.layer?.opacity = 1.0
                     self?.cardView?.layer?.transform = CATransform3DIdentity
-                    self?.hostingView?.layer?.removeAllAnimations()
-                    self?.hostingView?.layer?.opacity = 1.0
                 }
             }
-            let shrink = CABasicAnimation(keyPath: "transform")
-            shrink.fromValue = CATransform3DIdentity
-            shrink.toValue = CATransform3DMakeScale(540.0 / cardW, 262.0 / cardH, 1.0)
-            shrink.duration = dur
-            shrink.timingFunction = CAMediaTimingFunction(controlPoints: 0.25, 0.9, 0.3, 1.0)
-            shrink.fillMode = .forwards
-            shrink.isRemovedOnCompletion = false
-            layer.add(shrink, forKey: "calMorphReturn")
+            let zip = CABasicAnimation(keyPath: "transform")
+            zip.fromValue = CATransform3DIdentity
+            zip.toValue = CATransform3DMakeScale(0.84, 0.78, 1.0)
+            zip.duration = dur
+            zip.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            zip.fillMode = .forwards
+            zip.isRemovedOnCompletion = false
+            layer.add(zip, forKey: "calZipOut")
 
-            let cardFade = CABasicAnimation(keyPath: "opacity")
-            cardFade.fromValue = 1.0
-            cardFade.toValue = 0.0
-            cardFade.beginTime = CACurrentMediaTime() + 0.06
-            cardFade.duration = dur - 0.06
-            cardFade.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            cardFade.fillMode = .forwards
-            cardFade.isRemovedOnCompletion = false
-            layer.add(cardFade, forKey: "calCardFadeOut")
-
-            if let innerLayer = hostingView?.layer {
-                let innerFade = CABasicAnimation(keyPath: "opacity")
-                innerFade.fromValue = 1.0
-                innerFade.toValue = 0.0
-                innerFade.duration = 0.09
-                innerFade.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                innerFade.fillMode = .forwards
-                innerFade.isRemovedOnCompletion = false
-                innerLayer.add(innerFade, forKey: "calInnerFade")
-            }
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 1.0
+            fade.toValue = 0.0
+            fade.duration = dur
+            fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            fade.fillMode = .forwards
+            fade.isRemovedOnCompletion = false
+            layer.add(fade, forKey: "calCardFadeOut")
             CATransaction.commit()
             return
         }

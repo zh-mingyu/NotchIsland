@@ -368,7 +368,7 @@ final class WorkroomWindowController: NSObject, NSWindowDelegate, WKNavigationDe
 
         p.ignoresMouseEvents = true
         if returnToIsland, let layer = cardView?.layer {
-            // Hide remote WKWebView immediately so GPU shrinks ONLY the pure hardware glass shell at 120Hz!
+            // Direct & decisive collapse: hide remote WKWebView, zip glass shell inward in 0.09s, NotchIsland snaps in with 0.7× Q-tan!
             webView?.isHidden = true
             let b = layer.bounds
             if b.width > 0 && layer.anchorPoint != CGPoint(x: 0.5, y: 1.0) {
@@ -378,13 +378,11 @@ final class WorkroomWindowController: NSObject, NSWindowDelegate, WKNavigationDe
                 layer.position = CGPoint(x: padX + b.width / 2, y: padBottom + b.height)
                 CATransaction.commit()
             }
-            let dur: CFTimeInterval = 0.18
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.065) { [weak self] in
-                guard let self else { return }
-                self.state.isRoomExpanded = false
-                self.onReturnToIsland?()
-            }
 
+            state.isRoomExpanded = false
+            onReturnToIsland?()
+
+            let dur: CFTimeInterval = 0.09
             CATransaction.begin()
             CATransaction.setCompletionBlock { [weak self] in
                 MainActor.assumeIsolated {
@@ -396,24 +394,23 @@ final class WorkroomWindowController: NSObject, NSWindowDelegate, WKNavigationDe
                     self?.cardView?.layer?.transform = CATransform3DIdentity
                 }
             }
-            let shrink = CABasicAnimation(keyPath: "transform")
-            shrink.fromValue = CATransform3DIdentity
-            shrink.toValue = CATransform3DMakeScale(540.0 / cardW, 262.0 / cardH, 1.0)
-            shrink.duration = dur
-            shrink.timingFunction = CAMediaTimingFunction(controlPoints: 0.25, 0.9, 0.3, 1.0)
-            shrink.fillMode = .forwards
-            shrink.isRemovedOnCompletion = false
-            layer.add(shrink, forKey: "roomMorphReturn")
+            let zip = CABasicAnimation(keyPath: "transform")
+            zip.fromValue = CATransform3DIdentity
+            zip.toValue = CATransform3DMakeScale(0.84, 0.78, 1.0)
+            zip.duration = dur
+            zip.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            zip.fillMode = .forwards
+            zip.isRemovedOnCompletion = false
+            layer.add(zip, forKey: "roomZipOut")
 
-            let cardFade = CABasicAnimation(keyPath: "opacity")
-            cardFade.fromValue = 1.0
-            cardFade.toValue = 0.0
-            cardFade.beginTime = CACurrentMediaTime() + 0.06
-            cardFade.duration = dur - 0.06
-            cardFade.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            cardFade.fillMode = .forwards
-            cardFade.isRemovedOnCompletion = false
-            layer.add(cardFade, forKey: "roomCardFadeOut")
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 1.0
+            fade.toValue = 0.0
+            fade.duration = dur
+            fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            fade.fillMode = .forwards
+            fade.isRemovedOnCompletion = false
+            layer.add(fade, forKey: "roomCardFadeOut")
             CATransaction.commit()
             return
         }
