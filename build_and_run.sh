@@ -7,7 +7,7 @@ BIN="$APP/Contents/MacOS/NotchIsland"
 
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
-APP_VER="${APP_VERSION:-1.1.0}"
+APP_VER="${APP_VERSION:-1.2.0}"
 APP_VER="${APP_VER#v}"
 
 cat > "$APP/Contents/Info.plist" << EOF
@@ -42,9 +42,12 @@ swiftc \
   -lsqlite3 \
   -framework AppKit \
   -framework Carbon \
+  -framework CoreServices \
   -framework IOKit \
   -framework LocalAuthentication \
   -framework QuartzCore \
+  -framework QuickLookThumbnailing \
+  -framework ServiceManagement \
   -framework SwiftUI \
   -framework ImageIO \
   -framework PDFKit \
@@ -58,6 +61,9 @@ swiftc \
   "$DIR/Sources/CalendarWindowController.swift" \
   "$DIR/Sources/NetworkMonitor.swift" \
   "$DIR/Sources/NetworkView.swift" \
+  "$DIR/Sources/SmartFileManager.swift" \
+  "$DIR/Sources/SmartFileViews.swift" \
+  "$DIR/Sources/SmartFileWindowController.swift" \
   "$DIR/Sources/IslandState.swift" \
   "$DIR/Sources/NotchWindowController.swift" \
   "$DIR/Sources/NotchIslandView.swift" \

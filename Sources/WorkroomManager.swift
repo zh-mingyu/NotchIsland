@@ -19,6 +19,8 @@ struct WorkroomFloor: Identifiable, Equatable {
     let squadCount: Int
     let activeSquads: Int
     let onCount: Int
+    let recentActivity: String
+    let recentAge: String
 }
 
 @MainActor
@@ -119,6 +121,27 @@ final class WorkroomManager: ObservableObject {
                 let leader = f["leader"] as? [String: Any] ?? [:]
                 let reviewer = f["reviewer"] as? [String: Any]
                 let counts = f["counts"] as? [String: Any] ?? [:]
+                let pulse = f["pulse"] as? [String: Any]
+
+                var recentAct = ""
+                var recentAge = ""
+                if let files = pulse?["recent_files"] as? [[String: Any]], let first = files.first {
+                    let path = first["path"] as? String ?? ""
+                    let fname = (path as NSString).lastPathComponent
+                    if !fname.isEmpty {
+                        recentAct = "最近改动 · \(fname)"
+                    }
+                    if let ageSec = first["age_sec"] as? Int {
+                        if ageSec < 60 { recentAge = "刚刚" }
+                        else if ageSec < 3600 { recentAge = "\(ageSec / 60)m前" }
+                        else if ageSec < 86400 { recentAge = "\(ageSec / 3600)h前" }
+                        else { recentAge = "\(ageSec / 86400)d前" }
+                    }
+                }
+                if recentAct.isEmpty, let commits = pulse?["git_commits"] as? [[String: Any]], let c0 = commits.first {
+                    let msg = c0["msg"] as? String ?? ""
+                    if !msg.isEmpty { recentAct = msg }
+                }
 
                 parsed.append(WorkroomFloor(
                     id: id,
@@ -135,7 +158,9 @@ final class WorkroomManager: ObservableObject {
                     claudeState: reviewer?["state"] as? String ?? "away",
                     squadCount: f["squad_count"] as? Int ?? 0,
                     activeSquads: f["active_squads"] as? Int ?? 0,
-                    onCount: counts["on"] as? Int ?? 0
+                    onCount: counts["on"] as? Int ?? 0,
+                    recentActivity: recentAct,
+                    recentAge: recentAge
                 ))
             }
             let updatedAt = obj["generated_at"] as? String ?? ""
@@ -207,6 +232,8 @@ try { window.parent.postMessage({ type: 'deskpet:ready' }, '*'); } catch {}
      - `floor.squads`：全部子代理小组数组（长度 `N` 无上限），每项 `{ id, name, role, state, gemini, claude }`
      - `floor.meeting`：`{ active, topic, detail }`
      - `floor.counts`：`{ on, away }`
+     - `floor.pulse`（**自动采集，无需你维护**）：`{ recent_files: [{path, mtime, age_sec}], git_branch, git_dirty, git_commits: [{hash, ago, msg}] }`
+     - `floor.custom`（**自动保活扩展**）：如果你还想展示本项目的业务指标（如训练进度、实验榜单、论文进展），只需在 `.deskpet/` 里放一个纯只读、耗时 `<0.2s`、向 stdout 打印 JSON 的 **`probe.py`**（或由脚本写入 `.deskpet/telemetry.json`），系统每 15 秒自动静默运行并把结果塞进 `floor.custom` 推给页面——哪怕你忙到顾不上管房间，画面也能自己实时活起来！
    - 刷新状态时尽量原地更新节点（如果有滚动区，保留滚动条位置即可）。
 
 ### 三、完成后同步到灵动岛

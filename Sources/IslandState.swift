@@ -72,6 +72,7 @@ final class IslandState: ObservableObject {
     @Published var isPinned: Bool = false
     var onPopOutRoom: ((String?) -> Void)? = nil
     var onExpandCalendar: (() -> Void)? = nil
+    var onExpandSmartFiles: (() -> Void)? = nil
     @Published var isDropTargeted: Bool = false
     @Published var activeTab: IslandTab = .shelf
     @Published var stashedFiles: [StashedFile] = []

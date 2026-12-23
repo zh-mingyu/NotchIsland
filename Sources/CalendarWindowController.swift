@@ -55,6 +55,18 @@ final class CalendarWindowController: NSObject, NSWindowDelegate {
             buildPanel()
             positionUnderNotch()
             panel?.contentView?.layoutSubtreeIfNeeded()
+            // Silently allocate Metal/CoreAnimation backing store once off-opacity so first open is 0ms stutter
+            if let p = panel {
+                p.alphaValue = 0.0
+                p.ignoresMouseEvents = true
+                p.orderBack(nil)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
+                    guard let self, !self.state.isRoomExpanded, let p = self.panel else { return }
+                    p.orderOut(nil)
+                    p.alphaValue = 1.0
+                    p.ignoresMouseEvents = false
+                }
+            }
         }
     }
 
@@ -182,7 +194,14 @@ final class CalendarWindowController: NSObject, NSWindowDelegate {
         let x = screen.frame.midX - panelW / 2
         let topAnchor = screen.visibleFrame.maxY
         let y = topAnchor - panelH
-        p.setFrame(NSRect(x: x, y: y, width: panelW, height: panelH), display: true)
+        let target = NSRect(x: x, y: y, width: panelW, height: panelH)
+        // Avoid redundant synchronous display:true redraw right before the expand animation!
+        if abs(p.frame.origin.x - target.origin.x) > 0.5 ||
+           abs(p.frame.origin.y - target.origin.y) > 0.5 ||
+           abs(p.frame.size.width - target.size.width) > 0.5 ||
+           abs(p.frame.size.height - target.size.height) > 0.5 {
+            p.setFrame(target, display: false)
+        }
     }
 
     private func buildPanel() {
@@ -255,6 +274,7 @@ final class CalendarWindowController: NSObject, NSWindowDelegate {
     private func animateExpand() {
         guard let layer = cardView?.layer else { return }
         let b = layer.bounds
+        let scaleFactor = (activeScreen ?? NSScreen.main)?.backingScaleFactor ?? 2.0
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         if b.width > 0 {
@@ -264,13 +284,25 @@ final class CalendarWindowController: NSObject, NSWindowDelegate {
         layer.removeAllAnimations()
         layer.opacity = 1.0
         layer.transform = CATransform3DIdentity
+        // Rasterize ONLY the SwiftUI hosting layer during the 0.35s scale morph (NSVisualEffectView stays live)
+        // so CoreAnimation scales one flat GPU texture at locked 120Hz with zero text re-rasterization!
+        if let hostLayer = hostingView?.layer {
+            hostLayer.rasterizationScale = scaleFactor
+            hostLayer.shouldRasterize = true
+        }
         CATransaction.commit()
 
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { [weak self] in
+            MainActor.assumeIsolated {
+                self?.hostingView?.layer?.shouldRasterize = false
+            }
+        }
         let spring = CASpringAnimation(keyPath: "transform")
-        spring.mass = 0.68
-        spring.stiffness = 340
-        spring.damping = 24
-        spring.initialVelocity = 2.0
+        spring.mass = 0.66
+        spring.stiffness = 360
+        spring.damping = 25
+        spring.initialVelocity = 2.2
         spring.duration = spring.settlingDuration
         spring.fromValue = CATransform3DMakeScale(540.0 / cardW, 262.0 / cardH, 1.0)
         spring.toValue = CATransform3DIdentity
@@ -279,9 +311,10 @@ final class CalendarWindowController: NSObject, NSWindowDelegate {
         let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = 0.0
         fade.toValue = 1.0
-        fade.duration = 0.12
+        fade.duration = 0.11
         fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
         layer.add(fade, forKey: "calFadeIn")
+        CATransaction.commit()
     }
 
     private func startHoverTracking() {

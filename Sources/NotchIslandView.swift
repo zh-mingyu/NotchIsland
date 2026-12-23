@@ -177,6 +177,7 @@ struct NotchIslandView: View {
     @ObservedObject var workrooms: WorkroomManager
     @ObservedObject var calendar: CalendarManager
     @ObservedObject var network: NetworkMonitor
+    @ObservedObject var smartFiles: SmartFileManager
 
     private var primaryFg: Color { .primary }
     private var secondaryFg: Color { .secondary }
@@ -345,7 +346,7 @@ struct NotchIslandView: View {
     private var expandedContent: some View {
         VStack(spacing: 10) {
             // Header: Tabs + Toast + Pin
-            HStack(spacing: 3) {
+            HStack(spacing: 2) {
                 ForEach(IslandTab.allCases) { tab in
                     Button {
                         withAnimation(.spring(response: 0.22, dampingFraction: 0.86)) {
@@ -353,13 +354,13 @@ struct NotchIslandView: View {
                             if tab != .rooms { state.isRoomExpanded = false }
                         }
                     } label: {
-                        HStack(spacing: 3.5) {
+                        HStack(spacing: 3) {
                             Image(systemName: tab.icon)
-                                .font(.system(size: 10.5, weight: .medium))
+                                .font(.system(size: 10, weight: .medium))
                             Text(tab.rawValue)
-                                .font(.system(size: 11, weight: .medium))
+                                .font(.system(size: 10.5, weight: .medium))
                         }
-                        .padding(.horizontal, 7.5)
+                        .padding(.horizontal, 6.5)
                         .padding(.vertical, 5)
                         .background(
                             Capsule()
@@ -372,18 +373,9 @@ struct NotchIslandView: View {
 
                 Spacer()
 
-                if let toast = state.toastText {
-                    Text(toast)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(primaryFg)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .background(Capsule().fill(cardFill))
-                }
-
                 Button {
                     state.isPinned.toggle()
-                    state.showToast(state.isPinned ? "Pinned" : "Unpinned")
+                    state.showToast(state.isPinned ? "已固定" : "取消固定")
                 } label: {
                     Image(systemName: state.isPinned ? "pin.fill" : "pin")
                         .font(.system(size: 11, weight: .semibold))
@@ -396,25 +388,50 @@ struct NotchIslandView: View {
             .padding(.top, 13)
             .padding(.horizontal, 16)
 
-            // Clean 6-tab body: Shelf / Live / Rooms / Cal / Net / Clip
-            Group {
-                switch state.activeTab {
-                case .tasks:
-                    tasksTab
-                case .rooms:
-                    roomsTab
-                case .calendar:
-                    NotchCalendarCompactView(cal: calendar) {
-                        state.onExpandCalendar?()
+            // Clean body + floating single-line bottom Toast pill (never squeezes or wraps in header!)
+            ZStack(alignment: .bottom) {
+                Group {
+                    switch state.activeTab {
+                    case .tasks:
+                        tasksTab
+                    case .rooms:
+                        roomsTab
+                    case .calendar:
+                        if !state.isRoomExpanded {
+                            NotchCalendarCompactView(cal: calendar) {
+                                state.onExpandCalendar?()
+                            }
+                        }
+                    case .network:
+                        NotchNetworkView(net: network)
+                    case .shelf:
+                        shelfTab
+                    case .clipboard:
+                        clipboardTab
                     }
-                case .network:
-                    NotchNetworkView(net: network)
-                case .shelf:
-                    shelfTab
-                case .clipboard:
-                    clipboardTab
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                if let toast = state.toastText {
+                    Text(toast)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(.primary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .background(
+                            Capsule()
+                                .fill(.ultraThinMaterial)
+                                .overlay(Capsule().stroke(Color.primary.opacity(0.12), lineWidth: 0.6))
+                                .shadow(color: Color.black.opacity(0.12), radius: 8, y: 2)
+                        )
+                        .padding(.bottom, 4)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .allowsHitTesting(false)
                 }
             }
+            .animation(.spring(response: 0.28, dampingFraction: 0.85), value: state.toastText)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.horizontal, 16)
             .padding(.bottom, 14)
@@ -558,52 +575,87 @@ struct NotchIslandView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 let cols = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
-                VStack(spacing: 6) {
+                VStack(spacing: 7) {
                     ScrollView(.vertical, showsIndicators: false) {
                         LazyVGrid(columns: cols, spacing: 8) {
                         ForEach(customList) { fl in
+                            let isActive = fl.leaderState == "work" || fl.activeSquads > 0
+                            let statusLabel: String = {
+                                if fl.leaderState == "work" {
+                                    return fl.activeSquads > 0 ? "运行中 · \(fl.activeSquads) 活跃" : "运行中"
+                                }
+                                if fl.leaderState == "done" { return "刚交卷" }
+                                if fl.leaderState == "idle" { return "待命" }
+                                if fl.leaderState == "err" { return "异常" }
+                                return "离线"
+                            }()
+                            let activityLine: String = {
+                                if fl.leaderState == "work" && !fl.leaderText.isEmpty {
+                                    return fl.leaderText
+                                }
+                                if !fl.recentActivity.isEmpty {
+                                    return fl.recentActivity
+                                }
+                                if !fl.subtitle.isEmpty {
+                                    return fl.subtitle
+                                }
+                                return statusLabel
+                            }()
+
                             Button {
                                 state.onPopOutRoom?(fl.id)
                             } label: {
-                                VStack(alignment: .leading, spacing: 5) {
+                                VStack(alignment: .leading, spacing: 4.5) {
+                                    // Row 1: Full untruncated title + subtle relative age (zero loud blue badge!)
                                     HStack(spacing: 6) {
                                         Circle()
                                             .fill(roomDotColor(fl.leaderState))
-                                            .frame(width: 7, height: 7)
+                                            .frame(width: 6.5, height: 6.5)
                                         Text(fl.title)
                                             .font(.system(size: 12, weight: .semibold))
                                             .foregroundColor(primaryFg)
                                             .lineLimit(1)
-                                        Spacer(minLength: 0)
-                                        Text(fl.badge)
-                                            .font(.system(size: 9.5, weight: .semibold))
-                                            .foregroundColor(.accentColor)
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 1.5)
-                                            .background(Capsule().fill(Color.accentColor.opacity(0.12)))
+                                        Spacer(minLength: 4)
+                                        if !fl.recentAge.isEmpty {
+                                            Text(fl.recentAge)
+                                                .font(.system(size: 9.5, design: .rounded).monospacedDigit())
+                                                .foregroundColor(secondaryFg.opacity(0.75))
+                                        }
                                     }
 
+                                    // Row 2: Real workspace pulse / current tool action
+                                    Text(activityLine)
+                                        .font(.system(size: 10.5))
+                                        .foregroundColor(secondaryFg)
+                                        .lineLimit(1)
+
+                                    // Row 3: Quiet monochrome category + honest live status
                                     HStack(spacing: 6) {
-                                        Text(fl.leaderText.isEmpty ? (fl.leaderState == "work" ? "运行中" : "待命/离线") : fl.leaderText)
-                                            .font(.system(size: 10.5))
-                                            .foregroundColor(secondaryFg)
+                                        Text(fl.badge)
+                                            .font(.system(size: 9.5))
+                                            .foregroundColor(secondaryFg.opacity(0.7))
                                             .lineLimit(1)
                                         Spacer(minLength: 0)
-                                        if fl.squadCount > 0 {
-                                            Text("\(fl.squadCount)组 G+C")
-                                                .font(.system(size: 9.5, weight: .semibold, design: .rounded))
-                                                .foregroundColor(fl.activeSquads > 0 ? .green : secondaryFg)
-                                        }
+                                        Text(statusLabel)
+                                            .font(.system(size: 9.5, weight: isActive ? .semibold : .regular))
+                                            .foregroundColor(
+                                                fl.leaderState == "work" ? Color(red: 0.16, green: 0.66, blue: 0.45) :
+                                                (fl.leaderState == "done" ? Color.accentColor : secondaryFg.opacity(0.75))
+                                            )
                                     }
                                 }
                                 .padding(.horizontal, 11)
                                 .padding(.vertical, 9)
+                                .opacity(fl.leaderState == "away" && fl.activeSquads == 0 ? 0.78 : 1.0)
                                 .background(
                                     RoundedRectangle(cornerRadius: 13, style: .continuous)
-                                        .fill(cardFill)
+                                        .fill(isActive ? Color.primary.opacity(0.07) : Color.primary.opacity(0.04))
                                         .overlay(
                                             RoundedRectangle(cornerRadius: 13, style: .continuous)
-                                                .stroke(Color.primary.opacity(0.08), lineWidth: 0.7)
+                                                .stroke(
+                                                    isActive ? Color.primary.opacity(0.14) : Color.primary.opacity(0.07),
+                                                    lineWidth: 0.6
+                                                )
                                         )
                                 )
                             }
@@ -620,11 +672,11 @@ struct NotchIslandView: View {
                     } label: {
                         HStack(spacing: 3.5) {
                             Image(systemName: "arrow.clockwise")
-                                .font(.system(size: 9.5, weight: .semibold))
+                                .font(.system(size: 9.5, weight: .medium))
                             Text("刷新全部")
-                                .font(.system(size: 10.5, weight: .semibold))
+                                .font(.system(size: 10.5, weight: .medium))
                         }
-                        .foregroundColor(.primary.opacity(0.82))
+                        .foregroundColor(.primary.opacity(0.8))
                         .padding(.horizontal, 9)
                         .padding(.vertical, 3.5)
                         .background(Capsule().fill(cardFill))
@@ -636,11 +688,11 @@ struct NotchIslandView: View {
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "doc.on.doc")
-                                .font(.system(size: 9.5, weight: .semibold))
+                                .font(.system(size: 9.5, weight: .medium))
                             Text("复制建房 Prompt")
-                                .font(.system(size: 10.5, weight: .semibold))
+                                .font(.system(size: 10.5, weight: .medium))
                         }
-                        .foregroundColor(.accentColor)
+                        .foregroundColor(.primary.opacity(0.82))
                         .padding(.horizontal, 9)
                         .padding(.vertical, 3.5)
                         .background(Capsule().fill(cardFill))
@@ -663,21 +715,47 @@ struct NotchIslandView: View {
                     Text(state.isDropTargeted ? "Release to stash files" : "拖入文件，或按 ⌘V 粘贴剪贴板内容")
                         .font(.system(size: 12))
                         .foregroundColor(secondaryFg)
-                    Button {
-                        state.pasteFromClipboardToShelf()
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "doc.on.clipboard")
-                                .font(.system(size: 10, weight: .semibold))
-                            Text("粘贴剪贴板")
-                                .font(.system(size: 11, weight: .semibold))
+                    HStack(spacing: 8) {
+                        Button {
+                            state.pasteFromClipboardToShelf()
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "doc.on.clipboard")
+                                    .font(.system(size: 10, weight: .medium))
+                                Text("粘贴剪贴板")
+                                    .font(.system(size: 11, weight: .medium))
+                            }
+                            .foregroundColor(primaryFg.opacity(0.88))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 5.5)
+                            .background(
+                                Capsule()
+                                    .fill(Color.primary.opacity(0.07))
+                                    .overlay(Capsule().stroke(Color.primary.opacity(0.09), lineWidth: 0.5))
+                            )
                         }
-                        .foregroundColor(.accentColor)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 5)
-                        .background(Capsule().fill(Color.accentColor.opacity(0.12)))
+                        .buttonStyle(.plain)
+
+                        Button {
+                            state.onExpandSmartFiles?()
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "sparkles")
+                                    .font(.system(size: 10, weight: .medium))
+                                Text("猜你想点")
+                                    .font(.system(size: 11, weight: .medium))
+                            }
+                            .foregroundColor(primaryFg.opacity(0.88))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 5.5)
+                            .background(
+                                Capsule()
+                                    .fill(Color.primary.opacity(0.07))
+                                    .overlay(Capsule().stroke(Color.primary.opacity(0.09), lineWidth: 0.5))
+                            )
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(
@@ -775,6 +853,22 @@ struct NotchIslandView: View {
                         .font(.system(size: 10))
                         .foregroundColor(secondaryFg)
                     Spacer()
+                    Button {
+                        state.onExpandSmartFiles?()
+                    } label: {
+                        HStack(spacing: 3.5) {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 9.5, weight: .medium))
+                            Text("猜你想点")
+                                .font(.system(size: 10.5, weight: .medium))
+                        }
+                        .foregroundColor(primaryFg.opacity(0.85))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 3.5)
+                        .background(Capsule().fill(Color.primary.opacity(0.07)))
+                    }
+                    .buttonStyle(.plain)
+
                     Button {
                         state.pasteFromClipboardToShelf()
                     } label: {

@@ -61,10 +61,15 @@ final class CalendarManager: ObservableObject {
     @Published var tasks: [CalendarTask] = [] {
         didSet { rebuildIndex() }
     }
-    private var tasksByDayKey: [String: [CalendarTask]] = [:]
+    private(set) var tasksByDayKey: [String: [CalendarTask]] = [:]
+    private(set) var tasksVersion: Int = 0
     @Published var isFullCalendarPinned: Bool = false
     @Published var navDirection: Int = 1
+    var dayNavDirection: Int = 1
     var draggingTaskId: Int? = nil
+    var draggingTask: CalendarTask? = nil
+    @Published var justLandedTaskId: Int? = nil
+    private var landedClearWork: DispatchWorkItem?
     @Published var selectedDate: Date = Calendar.current.startOfDay(for: Date())
     @Published var displayedMonth: Date = {
         let cal = Calendar.current
@@ -158,6 +163,7 @@ final class CalendarManager: ObservableObject {
             }
         }
         tasksByDayKey = map
+        tasksVersion &+= 1
     }
 
     func tasks(forDayKey key: String) -> [CalendarTask] {
@@ -195,13 +201,23 @@ final class CalendarManager: ObservableObject {
 
     func selectDate(_ date: Date) {
         let d = Calendar.current.startOfDay(for: date)
-        selectedDate = d
+        guard !Calendar.current.isDate(d, inSameDayAs: selectedDate) else { return }
+        dayNavDirection = d >= selectedDate ? 1 : -1
         let cal = Calendar.current
-        if !cal.isDate(d, equalTo: displayedMonth, toGranularity: .month) {
-            let comps = cal.dateComponents([.year, .month], from: d)
-            if let m = cal.date(from: comps) {
-                displayedMonth = m
+        let needsMonthChange = !cal.isDate(d, equalTo: displayedMonth, toGranularity: .month)
+        if needsMonthChange {
+            navDirection = d >= displayedMonth ? 1 : -1
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                selectedDate = d
+                let comps = cal.dateComponents([.year, .month], from: d)
+                if let m = cal.date(from: comps) {
+                    displayedMonth = m
+                }
             }
+        } else {
+            // Same-month selection: avoid global 42-cell withAnimation so the pure-GPU gliding dot
+            // and staggered inspector cascade run at locked 120Hz with zero layout stutter!
+            selectedDate = d
         }
     }
 
@@ -214,17 +230,35 @@ final class CalendarManager: ObservableObject {
 
     func shiftWeek(by delta: Int) {
         navDirection = delta >= 0 ? 1 : -1
+        dayNavDirection = delta >= 0 ? 1 : -1
         if let next = Calendar.current.date(byAdding: .day, value: delta * 7, to: selectedDate) {
-            selectDate(next)
+            selectedDate = Calendar.current.startOfDay(for: next)
+            let cal = Calendar.current
+            if !cal.isDate(selectedDate, equalTo: displayedMonth, toGranularity: .month) {
+                let comps = cal.dateComponents([.year, .month], from: selectedDate)
+                if let m = cal.date(from: comps) {
+                    displayedMonth = m
+                }
+            }
         }
     }
 
     func jumpToToday() {
         let today = Calendar.current.startOfDay(for: Date())
-        selectedDate = today
-        let comps = Calendar.current.dateComponents([.year, .month], from: today)
-        if let m = Calendar.current.date(from: comps) {
-            displayedMonth = m
+        dayNavDirection = today >= selectedDate ? 1 : -1
+        let cal = Calendar.current
+        let needsMonthChange = !cal.isDate(today, equalTo: displayedMonth, toGranularity: .month)
+        if needsMonthChange {
+            navDirection = today >= displayedMonth ? 1 : -1
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                selectedDate = today
+                let comps = cal.dateComponents([.year, .month], from: today)
+                if let m = cal.date(from: comps) {
+                    displayedMonth = m
+                }
+            }
+        } else {
+            selectedDate = today
         }
     }
 
@@ -301,7 +335,13 @@ final class CalendarManager: ObservableObject {
                 guard let self else { return }
                 self.lastModDate = mdate
                 if loaded != self.tasks {
-                    self.tasks = loaded
+                    if self.tasks.isEmpty {
+                        self.tasks = loaded
+                    } else {
+                        withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
+                            self.tasks = loaded
+                        }
+                    }
                 }
             }
         }
@@ -340,11 +380,15 @@ final class CalendarManager: ObservableObject {
         }
     }
 
+
     func toggleTask(_ task: CalendarTask) {
         let newState = !task.isCompleted
-        // Optimistic UI update
+        // Optimistic animated UI update + subtle trackpad haptic
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
         if let idx = tasks.firstIndex(where: { $0.id == task.id }) {
-            tasks[idx].isCompleted = newState
+            withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
+                tasks[idx].isCompleted = newState
+            }
         }
         let tid = task.id
         let path = dbPath
@@ -370,9 +414,12 @@ final class CalendarManager: ObservableObject {
         }
     }
 
+
     func updateTaskColor(id: Int, colorHex: String) {
         if let idx = tasks.firstIndex(where: { $0.id == id }) {
-            tasks[idx].colorHex = colorHex
+            withAnimation(.easeInOut(duration: 0.18)) {
+                tasks[idx].colorHex = colorHex
+            }
         }
         let path = dbPath
         ioQueue.async { [weak self] in
@@ -399,16 +446,19 @@ final class CalendarManager: ObservableObject {
         }
     }
 
+
     func updateTask(id: Int, title: String, colorHex: String, startDate: Date) {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         let startKey = Self.dayKey(startDate)
         let endKey = Self.nextDayKey(startKey)
         if let idx = tasks.firstIndex(where: { $0.id == id }) {
-            tasks[idx].title = trimmed
-            tasks[idx].colorHex = colorHex
-            tasks[idx].startDate = startKey
-            tasks[idx].endDate = endKey
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                tasks[idx].title = trimmed
+                tasks[idx].colorHex = colorHex
+                tasks[idx].startDate = startKey
+                tasks[idx].endDate = endKey
+            }
         }
         let path = dbPath
         ioQueue.async { [weak self] in
@@ -438,6 +488,7 @@ final class CalendarManager: ObservableObject {
         }
     }
 
+
     func duplicateTask(id: Int, to targetDate: Date? = nil) {
         guard let existing = tasks.first(where: { $0.id == id }) else { return }
         let destDate: Date = {
@@ -456,6 +507,9 @@ final class CalendarManager: ObservableObject {
         let title = existing.title
         let colorHex = existing.colorHex
         let path = dbPath
+        if targetDate != nil {
+            NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+        }
 
         ioQueue.async { [weak self] in
             var db: OpaquePointer?
@@ -483,6 +537,7 @@ final class CalendarManager: ObservableObject {
         }
     }
 
+
     func moveTask(id: Int, to targetDate: Date) {
         guard let existing = tasks.first(where: { $0.id == id }) else { return }
         // Preserve multi-day span length if task spanned multiple days
@@ -497,8 +552,12 @@ final class CalendarManager: ObservableObject {
         let newEnd = Self.dayKey(newEndDate)
 
         if let idx = tasks.firstIndex(where: { $0.id == id }) {
-            tasks[idx].startDate = newStart
-            tasks[idx].endDate = newEnd
+            NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+            markTaskLanded(id)
+            withAnimation(.spring(response: 0.20, dampingFraction: 0.88)) {
+                tasks[idx].startDate = newStart
+                tasks[idx].endDate = newEnd
+            }
         }
 
         let path = dbPath
@@ -527,8 +586,12 @@ final class CalendarManager: ObservableObject {
         }
     }
 
+
     func deleteTask(id: Int) {
-        tasks.removeAll { $0.id == id }
+        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+            tasks.removeAll { $0.id == id }
+        }
         let path = dbPath
         ioQueue.async { [weak self] in
             var db: OpaquePointer?
@@ -549,5 +612,20 @@ final class CalendarManager: ObservableObject {
                 self?.reload(force: true)
             }
         }
+    }
+
+    private func markTaskLanded(_ id: Int) {
+        landedClearWork?.cancel()
+        justLandedTaskId = id
+        let work = DispatchWorkItem { [weak self] in
+            Task { @MainActor in
+                guard let self, self.justLandedTaskId == id else { return }
+                withAnimation(.easeOut(duration: 0.16)) {
+                    self.justLandedTaskId = nil
+                }
+            }
+        }
+        landedClearWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22, execute: work)
     }
 }

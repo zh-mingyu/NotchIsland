@@ -17,6 +17,7 @@ final class NotchWindowController {
     let workrooms: WorkroomManager
     let calendar: CalendarManager
     let network: NetworkMonitor
+    let smartFiles: SmartFileManager
 
     private var globalMouseMonitor: Any?
     private var localMouseMonitor: Any?
@@ -33,20 +34,20 @@ final class NotchWindowController {
     private let previewWidth: CGFloat = 330
     private let previewHeight: CGFloat = 266
 
-    init(state: IslandState, monitor: AntigravityMonitor, workrooms: WorkroomManager, calendar: CalendarManager, network: NetworkMonitor) {
+    init(state: IslandState, monitor: AntigravityMonitor, workrooms: WorkroomManager, calendar: CalendarManager, network: NetworkMonitor, smartFiles: SmartFileManager) {
         self.state = state
         self.monitor = monitor
         self.workrooms = workrooms
         self.calendar = calendar
         self.network = network
-
+        self.smartFiles = smartFiles
         let rect = NSRect(x: 0, y: 0, width: panelWidth, height: panelHeight)
-        panel = NotchPanel(
-            contentRect: rect,
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
+        panel = NotchPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        previewPanel = NotchPanel(contentRect: NSRect(x: 0, y: 0, width: previewWidth, height: previewHeight), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        configurePanels(rootView: AnyView(NotchIslandView(state: state, monitor: monitor, workrooms: workrooms, calendar: calendar, network: network, smartFiles: smartFiles)))
+    }
+
+    private func configurePanels(rootView: AnyView) {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
@@ -57,7 +58,6 @@ final class NotchWindowController {
         panel.hidesOnDeactivate = false
         panel.ignoresMouseEvents = false
 
-        let rootView = NotchIslandView(state: state, monitor: monitor, workrooms: workrooms, calendar: calendar, network: network)
         let hosting = NSHostingView(rootView: rootView)
         hosting.wantsLayer = true
         hosting.layer?.backgroundColor = NSColor.clear.cgColor
@@ -65,12 +65,6 @@ final class NotchWindowController {
         self.hostingView = hosting
 
         // Dedicated left-side Liquid Glass large preview panel (non-interactive so it never steals hover)
-        previewPanel = NotchPanel(
-            contentRect: NSRect(x: 0, y: 0, width: previewWidth, height: previewHeight),
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
         previewPanel.isOpaque = false
         previewPanel.backgroundColor = .clear
         previewPanel.hasShadow = false
