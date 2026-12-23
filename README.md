@@ -44,16 +44,15 @@ If you juggle multiple AI coding agents on Mac (**Antigravity**, **Claude Code /
 1. **Endless `Cmd+Tab`-ing** just to check which agent finished, which one got stuck, and what it's currently thinking.
 2. **Menu bar bloat & awkward external monitors** — running five separate utilities for a file shelf, clipboard history, calendar, and network speed, while most notch apps look broken on flat external displays.
 3. **Privacy leaks during screen sharing** — always-on HUDs or desktop pets expose private project names the second someone walks behind you.
-4. **Heavy Electron RAM hogs** — paying `$20+` and `250 MB` of disk/RAM for a single notch widget.
+4. **Clunky cross-window transfers** — dragging files across spaces or pulling back an image you copied 3 minutes ago takes way too many clicks.
 
-| | **NotchIsland** | Typical Electron / Paid Notch Apps |
-| :--- | :--- | :--- |
-| **Size** | **`1.0 MB` zip / `4.9 MB` native Swift** | `150 – 300 MB` |
-| **Dependencies** | **0 third-party packages** | Hundreds of npm / SPM deps |
-| **Idle Privacy** | **Invisible `40 × 3.5 pt` status hairline** | Always-visible titles / banners |
-| **Liquid Glass & Motion** | **Native macOS 26 `.glassEffect` + 120Hz ProMotion** | WebView / CSS blur approximations |
-| **All-in-One Scope** | **6-Tab Island + Calendar + Smart Folders + Pie Menu + Touch ID Veil** | Single-purpose tool |
-| **Price** | **100% Free & Open Source (MIT)** | `$15 – $30` paid license |
+| | |
+| :--- | :--- |
+| **Footprint** | **`1.0 MB` zip · `4.9 MB` native Swift 6 binary** (zero third-party dependencies) |
+| **Idle Privacy** | Collapses into a whisper-thin `40 × 3.5 pt` status hairline — zero leaked titles |
+| **Native Motion** | Native macOS 26 `.glassEffect` Liquid Glass + 120Hz ProMotion spring animations |
+| **All-in-One** | 6-Tab Island (`Shelf`, `Live`, `Rooms`, `Cal`, `Net`, `Clip`) + Smart Folders + Radial Pie Menu + Touch ID Privacy Veil |
+| **License** | 100% Free & Open Source ([MIT](LICENSE)) |
 
 ---
 
