@@ -9,6 +9,7 @@ enum IslandTab: String, CaseIterable, Identifiable {
     case calendar = "Cal"
     case network = "Net"
     case clipboard = "Clip"
+    case prompts = "Prompt"
 
     var id: String { rawValue }
     var icon: String {
@@ -19,6 +20,7 @@ enum IslandTab: String, CaseIterable, Identifiable {
         case .calendar: return "calendar"
         case .network: return "gauge.with.dots.needle.67percent"
         case .clipboard: return "doc.on.clipboard"
+        case .prompts: return "text.quote"
         }
     }
 }
@@ -73,6 +75,7 @@ final class IslandState: ObservableObject {
     var onPopOutRoom: ((String?) -> Void)? = nil
     var onExpandCalendar: (() -> Void)? = nil
     var onExpandSmartFiles: (() -> Void)? = nil
+    var onExpandPrompts: (() -> Void)? = nil
     @Published var isDropTargeted: Bool = false
     @Published var activeTab: IslandTab = .shelf
     @Published var stashedFiles: [StashedFile] = []

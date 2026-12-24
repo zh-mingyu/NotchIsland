@@ -6,6 +6,10 @@ import SwiftUI
 final class NotchPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if handleStandardEditKeyEquivalent(event) { return true }
+        return super.performKeyEquivalent(with: event)
+    }
 }
 
 @MainActor
@@ -18,6 +22,7 @@ final class NotchWindowController {
     let calendar: CalendarManager
     let network: NetworkMonitor
     let smartFiles: SmartFileManager
+    let prompts: PromptVaultManager
 
     private var globalMouseMonitor: Any?
     private var localMouseMonitor: Any?
@@ -34,17 +39,18 @@ final class NotchWindowController {
     private let previewWidth: CGFloat = 330
     private let previewHeight: CGFloat = 266
 
-    init(state: IslandState, monitor: AntigravityMonitor, workrooms: WorkroomManager, calendar: CalendarManager, network: NetworkMonitor, smartFiles: SmartFileManager) {
+    init(state: IslandState, monitor: AntigravityMonitor, workrooms: WorkroomManager, calendar: CalendarManager, network: NetworkMonitor, smartFiles: SmartFileManager, prompts: PromptVaultManager) {
         self.state = state
         self.monitor = monitor
         self.workrooms = workrooms
         self.calendar = calendar
         self.network = network
         self.smartFiles = smartFiles
+        self.prompts = prompts
         let rect = NSRect(x: 0, y: 0, width: panelWidth, height: panelHeight)
         panel = NotchPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         previewPanel = NotchPanel(contentRect: NSRect(x: 0, y: 0, width: previewWidth, height: previewHeight), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        configurePanels(rootView: AnyView(NotchIslandView(state: state, monitor: monitor, workrooms: workrooms, calendar: calendar, network: network, smartFiles: smartFiles)))
+        configurePanels(rootView: AnyView(NotchIslandView(state: state, monitor: monitor, workrooms: workrooms, calendar: calendar, network: network, smartFiles: smartFiles, prompts: prompts)))
     }
 
     private func configurePanels(rootView: AnyView) {
@@ -171,19 +177,31 @@ final class NotchWindowController {
     }
 
     private func handleLocalKeyDown(_ event: NSEvent) -> Bool {
-        guard state.isExpanded, state.activeTab == .shelf, isCmdV(event) else { return false }
-        state.pasteFromClipboardToShelf()
-        return true
+        guard state.isExpanded, isCmdV(event) else { return false }
+        if state.activeTab == .shelf {
+            state.pasteFromClipboardToShelf()
+            return true
+        }
+        if state.activeTab == .prompts, !(panel.firstResponder is NSTextView) {
+            prompts.saveFromClipboard(state: state)
+            return true
+        }
+        return false
     }
 
     private func handleGlobalKeyDown(_ event: NSEvent) {
-        guard state.isExpanded, state.activeTab == .shelf, !panel.isKeyWindow, isCmdV(event) else { return }
+        guard state.isExpanded, !panel.isKeyWindow, isCmdV(event) else { return }
+        guard state.activeTab == .shelf || state.activeTab == .prompts else { return }
         // Only trigger global Cmd+V when pointer is resting inside the expanded NotchIsland card
         let pt = NSEvent.mouseLocation
         let f = panel.frame
         let inCard = abs(pt.x - f.midX) <= 275 && pt.y >= (f.maxY - 275) && pt.y <= (f.maxY + 10)
         if inCard {
-            state.pasteFromClipboardToShelf()
+            if state.activeTab == .shelf {
+                state.pasteFromClipboardToShelf()
+            } else if state.activeTab == .prompts {
+                prompts.saveFromClipboard(state: state)
+            }
         }
     }
 

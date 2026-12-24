@@ -51,12 +51,12 @@ If you juggle multiple AI coding agents on Mac (**Antigravity**, **Claude Code /
 | **Footprint** | **`1.0 MB` zip · `4.9 MB` native Swift 6 binary** (zero third-party dependencies) |
 | **Idle Privacy** | Collapses into a whisper-thin `40 × 3.5 pt` status hairline — zero leaked titles |
 | **Native Motion** | Native macOS 26 `.glassEffect` Liquid Glass + 120Hz ProMotion spring animations |
-| **All-in-One** | 6-Tab Island (`Shelf`, `Live`, `Rooms`, `Cal`, `Net`, `Clip`) + Smart Folders + Radial Pie Menu + Touch ID Privacy Veil |
+| **All-in-One** | 7-Tab Island (`Shelf`, `Live`, `Rooms`, `Cal`, `Net`, `Clip`, `Prompt`) + Smart Folders + Radial Pie Menu + Touch ID Privacy Veil |
 | **License** | 100% Free & Open Source ([MIT](LICENSE)) |
 
 ---
 
-## Highlights (6-Tab Liquid Glass Island)
+## Highlights (7-Tab Liquid Glass Island)
 
 * **🔒 Invisible & Privacy-First When Idle** — Collapses to a whisper-thin `40 × 3.5 pt` status hairline beneath the menu bar. Zero titles leaked during screen sharing; looks equally native on notched MacBooks and external monitors.
 * **📦 `Shelf` — File Drop, `⌘V` Stash & Predictive Smart Folders**
@@ -68,7 +68,8 @@ If you juggle multiple AI coding agents on Mac (**Antigravity**, **Claude Code /
   * **Compact Island Split View** — Mini-month with color dots on the left, rolling-digit selected-day agenda + upcoming DDL countdowns + inline quick-add on the right.
   * **120Hz Expanded Month & Week Stage** — Pre-warmed notch morph into a luminous translucent hairline calendar with **Month / Week** toggle, Apple Watch-style rolling `.numericText` date headers, daily completion ring, **in-place Things 3 accordion editing** (zero-teardown 120Hz unfold), **tactile drag-and-drop rescheduling** (custom floating capsule preview, `⌥`-drag duplication & trackpad haptics), and right-click color switching.
 * **🌐 `Net` — Live Network Speed & Multi-Site Latency** — Native `getifaddrs` live `↓ / ↑` throughput (zero subprocesses), one-click **Cloudflare 10 MB download speed test**, and a concurrent HTTP/TLS latency matrix for dev/AI/global sites with custom URL support.
-* **📋 `Clip` — Multimodal Clipboard History** — Automatically captures copied text, links, RTF, images, and Finder files for one-click re-copy and floating hover image previews.
+* **📋 `Clip` — Multimodal Clipboard History** — Automatically captures copied text, links, RTF, images, and Finder files for one-click re-copy, floating hover image previews, and right-click **Save as Prompt**.
+* **💬 `Prompt` — Dedicated Prompt Vault** — Save and organize your frequently used AI prompts right inside the notch. Press **`⌘V`** anywhere in the tab to save from clipboard, click the top-right copy icon on any card to copy instantly, or click the card itself to morph into a 120Hz Liquid Glass Apple Notes-style search & edit workspace.
 
 ---
 
@@ -98,7 +99,7 @@ Hold **Right `⌘`** (`0.14s`) or **Middle / Side Mouse Button** anywhere on scr
 | Trigger | Action |
 | :--- | :--- |
 | **Hover top-center** | Bloom NotchIsland open (or drag files directly onto top-center to stash) |
-| **`⌘V` (in Shelf)** | Stash copied files, screenshots, or text directly onto the File Shelf |
+| **`⌘V` (in Shelf / Prompt)** | Stash copied files/screenshots/text onto Shelf, or save clipboard text directly into Prompt Vault |
 | **Drag / `⌥` + Drag (in Cal)** | Reschedule a task to another day / hold `⌥ Option` to duplicate |
 | **Hold Right `⌘` (`0.14s`) / Middle Click** | Open cursor-centered Liquid Glass Radial Pie Menu |
 | **`⌃⌥Space`** | Trigger Touch ID Liquid Glass Privacy Veil across all displays |

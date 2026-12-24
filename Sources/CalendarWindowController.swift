@@ -5,6 +5,10 @@ import SwiftUI
 final class CalendarIslandPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if handleStandardEditKeyEquivalent(event) { return true }
+        return super.performKeyEquivalent(with: event)
+    }
 }
 
 /// Dynamic Island Full-Month Calendar Stage (pure SwiftUI Liquid Glass, 860×540, 120Hz spring morph from NotchIsland!)

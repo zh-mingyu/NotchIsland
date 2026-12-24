@@ -60,12 +60,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let calendarManager = CalendarManager()
     private let networkMonitor = NetworkMonitor()
     private let smartFileManager = SmartFileManager()
+    private let promptVault = PromptVaultManager()
     private let pieState = PieState()
     private let veilState = VeilState()
     private var controller: NotchWindowController?
     private var workroomController: WorkroomWindowController?
     private var calendarController: CalendarWindowController?
     private var smartFileController: SmartFileWindowController?
+    private var promptVaultController: PromptVaultWindowController?
     private var pieController: PieWindowController?
     private var veilController: VeilWindowController?
     private var pieMenuItem: NSMenuItem?
@@ -74,6 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Accessory app: no Dock icon, lives seamlessly in Notch + Menu Bar
         NSApp.setActivationPolicy(.accessory)
+        setupHiddenEditMenu()
 
         workroomController = WorkroomWindowController(state: islandState, manager: workrooms)
         workroomController?.onReturnToIsland = { [weak self] in
@@ -108,7 +111,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.controller?.panel.ignoresMouseEvents = true
             self.smartFileController?.show()
         }
-        controller = NotchWindowController(state: islandState, monitor: agyMonitor, workrooms: workrooms, calendar: calendarManager, network: networkMonitor, smartFiles: smartFileManager)
+        promptVaultController = PromptVaultWindowController(state: islandState, vault: promptVault)
+        promptVaultController?.onReturnToIsland = { [weak self] in
+            self?.controller?.returnFromExpandedStage(to: .prompts)
+        }
+        islandState.onExpandPrompts = { [weak self] in
+            guard let self else { return }
+            self.islandState.isExpanded = false
+            self.controller?.panel.ignoresMouseEvents = true
+            self.promptVaultController?.show()
+        }
+        controller = NotchWindowController(state: islandState, monitor: agyMonitor, workrooms: workrooms, calendar: calendarManager, network: networkMonitor, smartFiles: smartFileManager, prompts: promptVault)
         veilController = VeilWindowController(state: veilState)
         pieState.onVeilLock = { [weak self] in
             self?.veilController?.present()
@@ -124,6 +137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.workroomController?.prewarm()
             self?.calendarController?.prewarm()
             self?.smartFileController?.prewarm()
+            self?.promptVaultController?.prewarm()
         }
     }
 
@@ -133,6 +147,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         calendarManager.cleanup()
         networkMonitor.cleanup()
         smartFileManager.cleanup()
+    }
+
+    private func setupHiddenEditMenu() {
+        let mainMenu = NSMenu()
+        let appItem = NSMenuItem()
+        mainMenu.addItem(appItem)
+        let editItem = NSMenuItem()
+        let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        let redo = NSMenuItem(title: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        editMenu.addItem(redo)
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editItem.submenu = editMenu
+        mainMenu.addItem(editItem)
+        NSApp.mainMenu = mainMenu
     }
 
     private func makeMinimalIslandIcon() -> NSImage {
@@ -165,6 +199,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(NSMenuItem(title: "Workroom Studio Window", action: #selector(toggleWorkroomWindow), keyEquivalent: "r"))
         menu.addItem(NSMenuItem(title: "Full Month Calendar", action: #selector(toggleCalendarWindow), keyEquivalent: "c"))
         menu.addItem(NSMenuItem(title: "Smart Predictive Files", action: #selector(toggleSmartFilesWindow), keyEquivalent: "f"))
+        menu.addItem(NSMenuItem(title: "Prompt Vault (Prompt 库)", action: #selector(togglePromptVaultWindow), keyEquivalent: "k"))
         menu.addItem(NSMenuItem(title: "Copy Room Builder Prompt", action: #selector(copyRoomPrompt), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "Pin / Unpin", action: #selector(togglePin), keyEquivalent: "p"))
         menu.addItem(NSMenuItem.separator())
@@ -213,6 +248,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         smartFileController?.toggle()
     }
 
+    @objc private func togglePromptVaultWindow() {
+        promptVaultController?.toggle()
+    }
+
     @objc private func copyRoomPrompt() {
         WorkroomManager.copyRoomBuilderPrompt(state: islandState)
     }
@@ -241,6 +280,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func quitApp() {
         NSApp.terminate(nil)
+    }
+}
+
+extension NSPanel {
+    /// Ensures ⌘V / ⌘C / ⌘X / ⌘A / ⌘Z always work inside TextField & TextEditor even on nonactivating accessory panels.
+    func handleStandardEditKeyEquivalent(_ event: NSEvent) -> Bool {
+        guard firstResponder is NSText else { return false }
+        let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        guard let key = event.charactersIgnoringModifiers?.lowercased() else { return false }
+        if mods == .command {
+            switch key {
+            case "v": return NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: self)
+            case "c": return NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: self)
+            case "x": return NSApp.sendAction(#selector(NSText.cut(_:)), to: nil, from: self)
+            case "a": return NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: self)
+            case "z": return NSApp.sendAction(Selector(("undo:")), to: nil, from: self)
+            default: return false
+            }
+        }
+        if mods == [.command, .shift], key == "z" {
+            return NSApp.sendAction(Selector(("redo:")), to: nil, from: self)
+        }
+        return false
     }
 }
 

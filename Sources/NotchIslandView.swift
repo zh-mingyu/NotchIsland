@@ -178,6 +178,7 @@ struct NotchIslandView: View {
     @ObservedObject var calendar: CalendarManager
     @ObservedObject var network: NetworkMonitor
     @ObservedObject var smartFiles: SmartFileManager
+    @ObservedObject var prompts: PromptVaultManager
 
     private var primaryFg: Color { .primary }
     private var secondaryFg: Color { .secondary }
@@ -360,7 +361,7 @@ struct NotchIslandView: View {
                             Text(tab.rawValue)
                                 .font(.system(size: 10.5, weight: .medium))
                         }
-                        .padding(.horizontal, 6.5)
+                        .padding(.horizontal, 5.5)
                         .padding(.vertical, 5)
                         .background(
                             Capsule()
@@ -408,6 +409,10 @@ struct NotchIslandView: View {
                         shelfTab
                     case .clipboard:
                         clipboardTab
+                    case .prompts:
+                        NotchPromptCompactView(vault: prompts, state: state) {
+                            state.onExpandPrompts?()
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -944,6 +949,16 @@ struct NotchIslandView: View {
                                     state.showPreview(image: img, title: item.previewText)
                                 } else if !hovering {
                                     state.clearPreview()
+                                }
+                            }
+                            .contextMenu {
+                                Button("复制") { state.copyClip(item) }
+                                if case .text(let rawText) = item.payload {
+                                    Button("存为 Prompt") {
+                                        if let saved = prompts.addPrompt(title: "", content: rawText) {
+                                            state.showToast("已存入 Prompt · \(saved.title)")
+                                        }
+                                    }
                                 }
                             }
                         }

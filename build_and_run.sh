@@ -64,6 +64,9 @@ swiftc \
   "$DIR/Sources/SmartFileManager.swift" \
   "$DIR/Sources/SmartFileViews.swift" \
   "$DIR/Sources/SmartFileWindowController.swift" \
+  "$DIR/Sources/PromptVaultManager.swift" \
+  "$DIR/Sources/PromptVaultViews.swift" \
+  "$DIR/Sources/PromptVaultWindowController.swift" \
   "$DIR/Sources/IslandState.swift" \
   "$DIR/Sources/NotchWindowController.swift" \
   "$DIR/Sources/NotchIslandView.swift" \
