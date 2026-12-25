@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 import ServiceManagement
 import SwiftUI
 
@@ -303,6 +304,83 @@ extension NSPanel {
             return NSApp.sendAction(Selector(("redo:")), to: nil, from: self)
         }
         return false
+    }
+
+    /// Cancels any in-flight window alpha fade immediately before re-showing an expanded stage.
+    @MainActor
+    func resetForStageShow() {
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0
+            self.animator().alphaValue = 1.0
+        }
+        self.alphaValue = 1.0
+    }
+
+    /// Unified 120Hz notch-retraction disappear animation shared by all expanded stages.
+    /// Animates window-level alphaValue so NSVisualEffectView frosted glass dissolves smoothly
+    /// at 120Hz (matching NotchIsland's disappear motion), while gently tucking upward into the notch.
+    @MainActor
+    func animateNotchDismiss(
+        cardView: NSView?,
+        hostingView: NSView?,
+        padX: CGFloat,
+        padBottom: CGFloat,
+        shouldFinish: @escaping @MainActor () -> Bool,
+        onComplete: @escaping @MainActor () -> Void
+    ) {
+        let dur: CFTimeInterval = 0.17
+        let curve = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+
+        if let layer = cardView?.layer {
+            let b = layer.bounds
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            if b.width > 0 && layer.anchorPoint != CGPoint(x: 0.5, y: 1.0) {
+                layer.anchorPoint = CGPoint(x: 0.5, y: 1.0)
+                layer.position = CGPoint(x: padX + b.width / 2, y: padBottom + b.height)
+            }
+            if let hostLayer = hostingView?.layer {
+                hostLayer.rasterizationScale = backingScaleFactor
+                hostLayer.shouldRasterize = true
+            }
+            CATransaction.commit()
+
+            let tuck = CABasicAnimation(keyPath: "transform")
+            tuck.fromValue = layer.presentation()?.transform ?? CATransform3DIdentity
+            tuck.toValue = CATransform3DConcat(
+                CATransform3DMakeScale(0.95, 0.91, 1.0),
+                CATransform3DMakeTranslation(0, 14, 0)
+            )
+            tuck.duration = dur
+            tuck.timingFunction = curve
+            tuck.fillMode = .forwards
+            tuck.isRemovedOnCompletion = false
+            layer.add(tuck, forKey: "notchStageDismissTuck")
+        }
+
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = dur
+            ctx.timingFunction = curve
+            ctx.allowsImplicitAnimation = true
+            self.animator().alphaValue = 0.0
+        }, completionHandler: { [weak self, weak cardView, weak hostingView] in
+            MainActor.assumeIsolated {
+                hostingView?.layer?.shouldRasterize = false
+                guard shouldFinish() else { return }
+                self?.orderOut(nil)
+                self?.ignoresMouseEvents = false
+                self?.alphaValue = 1.0
+                if let layer = cardView?.layer {
+                    CATransaction.begin()
+                    CATransaction.setDisableActions(true)
+                    layer.removeAllAnimations()
+                    layer.opacity = 1.0
+                    layer.transform = CATransform3DIdentity
+                    CATransaction.commit()
+                }
+                onComplete()
+            }
+        })
     }
 }
 

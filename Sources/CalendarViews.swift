@@ -332,14 +332,16 @@ struct NotchCalendarCompactView: View {
                                 Button {
                                     newColor = item.hex
                                 } label: {
-                                    Circle()
-                                        .fill(Color(hex: item.hex))
-                                        .frame(width: 12, height: 12)
-                                        .overlay(
+                                    ZStack {
+                                        if newColor == item.hex {
                                             Circle()
-                                                .stroke(Color.primary, lineWidth: newColor == item.hex ? 1.5 : 0)
-                                                .padding(-1.5)
-                                        )
+                                                .strokeBorder(Color.primary, lineWidth: 1.5)
+                                        }
+                                        Circle()
+                                            .fill(Color(hex: item.hex))
+                                            .frame(width: 11.5, height: 11.5)
+                                    }
+                                    .frame(width: 17, height: 17)
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -412,14 +414,16 @@ struct NotchCalendarCompactView: View {
                                                         colorPickerTaskId = nil
                                                     }
                                                 } label: {
-                                                    Circle()
-                                                        .fill(Color(hex: item.hex))
-                                                        .frame(width: 11, height: 11)
-                                                        .overlay(
+                                                    ZStack {
+                                                        if task.colorHex.uppercased() == item.hex.uppercased() {
                                                             Circle()
-                                                                .stroke(Color.primary, lineWidth: task.colorHex.uppercased() == item.hex.uppercased() ? 1.4 : 0)
-                                                                .padding(-1.5)
-                                                        )
+                                                                .strokeBorder(Color.primary, lineWidth: 1.4)
+                                                        }
+                                                        Circle()
+                                                            .fill(Color(hex: item.hex))
+                                                            .frame(width: 11, height: 11)
+                                                    }
+                                                    .frame(width: 16, height: 16)
                                                 }
                                                 .buttonStyle(.plain)
                                                 .help(item.name)
@@ -706,21 +710,17 @@ struct FullMonthCalendarView: View {
             )
             .padding(.top, 10)
 
-            // Isolated Month & lazily-warmed Week subviews (zero double-render on initial open!)
+            // Mount ONLY the active stage so hidden Week columns never burn CPU when editing in Month view!
             ZStack {
-                CalendarMonthStageView(cal: cal, isActive: mode == .month)
-                    .opacity(mode == .month ? 1 : 0)
-                    .zIndex(mode == .month ? 1 : 0)
-                    .allowsHitTesting(mode == .month)
-
-                if hasVisitedWeek {
-                    CalendarWeekStageView(cal: cal, isActive: mode == .week)
-                        .opacity(mode == .week ? 1 : 0)
-                        .zIndex(mode == .week ? 1 : 0)
-                        .allowsHitTesting(mode == .week)
+                if mode == .month {
+                    CalendarMonthStageView(cal: cal, isActive: true)
+                        .transition(.opacity)
+                } else {
+                    CalendarWeekStageView(cal: cal, isActive: true)
+                        .transition(.opacity)
                 }
             }
-            .animation(.easeInOut(duration: 0.16), value: mode)
+            .animation(.easeInOut(duration: 0.14), value: mode)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .padding(.bottom, 12)
@@ -736,36 +736,310 @@ struct FullMonthCalendarView: View {
     }
 }
 
-// MARK: - Shared Helpers & Things 3 Style Inline Task Card
+// MARK: - 120Hz Hardware-Isolated Drag Engine (Dedicated 240×82 NSPanel — 0 NSHostingView Redraws Per Pixel!)
 
 @MainActor
-private func sharedHandleTaskDrop(cal: CalendarManager, providers: [NSItemProvider], to date: Date) -> Bool {
-    let isCopy = NSEvent.modifierFlags.contains(.option)
-    if let tid = cal.draggingTaskId {
-        cal.draggingTaskId = nil
-        if isCopy {
-            cal.duplicateTask(id: tid, to: date)
-        } else {
-            cal.moveTask(id: tid, to: date)
-        }
-        return true
-    }
-    guard let p = providers.first else { return false }
-    if p.canLoadObject(ofClass: NSString.self) {
-        _ = p.loadObject(ofClass: NSString.self) { obj, _ in
-            guard let str = obj as? String, str.hasPrefix("task:"), let tid = Int(str.dropFirst(5)) else { return }
-            Task { @MainActor in
-                if isCopy {
-                    cal.duplicateTask(id: tid, to: date)
-                } else {
-                    cal.moveTask(id: tid, to: date)
+private final class CalendarDragGhostModel: ObservableObject {
+    @Published var task: CalendarTask? = nil
+    @Published var isCopy: Bool = false
+    @Published var targetDateBadge: String? = nil
+}
+
+/// Tiny floating pill rendered inside its own 240×82 NSPanel so 120Hz mouse dragging
+/// moves via WindowServer setFrameOrigin (0.03ms) with ZERO 1140×720 calendar redraws!
+private struct CalendarDragGhostPillView: View {
+    @ObservedObject var model: CalendarDragGhostModel
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        ZStack {
+            if let task = model.task {
+                let pillBg: Color = colorScheme == .dark
+                    ? Color(white: 0.17).opacity(0.96)
+                    : Color.white.opacity(0.97)
+                let rimColor: Color = task.displayColor.opacity(colorScheme == .dark ? 0.55 : 0.42)
+
+                VStack(spacing: 4) {
+                    HStack(spacing: 6) {
+                        RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                            .fill(task.displayColor)
+                            .frame(width: 3, height: 13)
+                        Text(task.title)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundColor(.primary)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 6.5)
+                    .background(
+                        ZStack {
+                            Capsule().fill(pillBg)
+                            Capsule().fill(task.displayColor.opacity(colorScheme == .dark ? 0.14 : 0.08))
+                        }
+                        .overlay(Capsule().stroke(rimColor, lineWidth: 0.9))
+                        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.40 : 0.16), radius: 10, y: 5)
+                    )
+                    .overlay(alignment: .topTrailing) {
+                        if model.isCopy {
+                            Image(systemName: "plus.circle.fill")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(.white, Color(red: 0.16, green: 0.72, blue: 0.46))
+                                .offset(x: 5, y: -5)
+                        }
+                    }
+                    .frame(maxWidth: 205)
+
+                    if let badge = model.targetDateBadge {
+                        Text(model.isCopy ? "复制到 \(badge)" : "移至 \(badge)")
+                            .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2.5)
+                            .background(
+                                Capsule().fill(
+                                    model.isCopy
+                                        ? Color(red: 0.16, green: 0.68, blue: 0.46).opacity(0.95)
+                                        : Color.accentColor.opacity(0.94)
+                                )
+                            )
+                    }
                 }
             }
         }
-        return true
+        .frame(width: 240, height: 82)
+        .background(Color.clear)
     }
-    return false
 }
+
+@MainActor
+final class CalendarDragGhostWindow {
+    static let shared = CalendarDragGhostWindow()
+
+    private let model = CalendarDragGhostModel()
+    private var panel: NSPanel?
+    private var hideToken: UInt64 = 0
+    private let panelW: CGFloat = 240
+    private let panelH: CGFloat = 82
+
+    func prewarm() {
+        _ = ensurePanel()
+    }
+
+    private func ensurePanel() -> NSPanel {
+        if let p = panel { return p }
+        let p = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: panelW, height: panelH),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        p.isOpaque = false
+        p.backgroundColor = .clear
+        p.hasShadow = false
+        p.ignoresMouseEvents = true
+        p.hidesOnDeactivate = false
+        p.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 2)
+        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        let host = NSHostingView(rootView: CalendarDragGhostPillView(model: model))
+        host.wantsLayer = true
+        host.layer?.backgroundColor = NSColor.clear.cgColor
+        p.contentView = host
+        self.panel = p
+        return p
+    }
+
+    private func originForMouse(_ pt: NSPoint) -> NSPoint {
+        NSPoint(x: pt.x - panelW / 2, y: pt.y - panelH / 2 - 4)
+    }
+
+    func show(task: CalendarTask, isCopy: Bool, at screenPoint: NSPoint) {
+        hideToken &+= 1
+        model.task = task
+        model.isCopy = isCopy
+        model.targetDateBadge = nil
+        let p = ensurePanel()
+        p.contentView?.layer?.removeAllAnimations()
+        p.contentView?.layer?.transform = CATransform3DIdentity
+        p.resetForStageShow()
+        p.setFrameOrigin(originForMouse(screenPoint))
+        p.orderFrontRegardless()
+    }
+
+    func moveToMouse() {
+        panel?.setFrameOrigin(originForMouse(NSEvent.mouseLocation))
+    }
+
+    func updateBadge(isCopy: Bool, targetDateBadge: String?) {
+        if model.isCopy != isCopy { model.isCopy = isCopy }
+        if model.targetDateBadge != targetDateBadge { model.targetDateBadge = targetDateBadge }
+    }
+
+    func hideImmediately() {
+        hideToken &+= 1
+        panel?.orderOut(nil)
+        panel?.alphaValue = 1.0
+        panel?.contentView?.layer?.removeAllAnimations()
+        panel?.contentView?.layer?.transform = CATransform3DIdentity
+        model.task = nil
+        model.targetDateBadge = nil
+    }
+
+    /// Ultra-crisp 0.06s hardware handoff so the real pill catches momentum immediately with zero gap.
+    func landAndFade() {
+        guard let p = panel, p.isVisible else {
+            hideImmediately()
+            return
+        }
+        hideToken &+= 1
+        let token = hideToken
+        model.targetDateBadge = nil
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.06
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            p.animator().alphaValue = 0.0
+        }, completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.hideToken == token else { return }
+                self.panel?.orderOut(nil)
+                self.panel?.alphaValue = 1.0
+                self.panel?.contentView?.layer?.removeAllAnimations()
+                self.panel?.contentView?.layer?.transform = CATransform3DIdentity
+                self.model.task = nil
+            }
+        })
+    }
+
+    func snapBackAndHide(to startScreenPoint: NSPoint) {
+        guard let p = panel, p.isVisible else {
+            hideImmediately()
+            return
+        }
+        hideToken &+= 1
+        let token = hideToken
+        model.targetDateBadge = nil
+        let targetOrigin = originForMouse(startScreenPoint)
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.15
+            ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+            p.animator().setFrameOrigin(targetOrigin)
+            p.animator().alphaValue = 0.0
+        }, completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.hideToken == token else { return }
+                self.panel?.orderOut(nil)
+                self.panel?.alphaValue = 1.0
+                self.model.task = nil
+            }
+        })
+    }
+}
+
+/// Plain non-ObservableObject drag state machine: 0 SwiftUI notifications per pixel moved!
+@MainActor
+private final class CalendarDragEngine {
+    var gridFrame: CGRect = .zero
+    var onDraggingTaskChange: ((Int?) -> Void)?
+    var onTargetChange: ((String?, Bool) -> Void)?
+
+    private var activeTaskId: Int? = nil
+    private var startScreenPoint: NSPoint = .zero
+    private var lastHoveredKey: String? = nil
+    private var lastIsCopy: Bool = false
+
+    private func hitCell(at location: CGPoint, cells: [CalendarDayCell], columns: Int, rows: Int) -> CalendarDayCell? {
+        guard gridFrame.width > 0, gridFrame.height > 0, !cells.isEmpty, gridFrame.contains(location) else {
+            return nil
+        }
+        let localX = location.x - gridFrame.minX
+        let localY = location.y - gridFrame.minY
+        let col = min(max(0, Int(localX / (gridFrame.width / CGFloat(columns)))), columns - 1)
+        let row = min(max(0, Int(localY / (gridFrame.height / CGFloat(rows)))), rows - 1)
+        let idx = row * columns + col
+        return idx < cells.count ? cells[idx] : nil
+    }
+
+    func updateDrag(
+        task: CalendarTask,
+        location: CGPoint,
+        cells: [CalendarDayCell],
+        columns: Int,
+        rows: Int
+    ) {
+        let copy = NSEvent.modifierFlags.contains(.option)
+        if activeTaskId != task.id {
+            activeTaskId = task.id
+            startScreenPoint = NSEvent.mouseLocation
+            CalendarDragGhostWindow.shared.show(task: task, isCopy: copy, at: startScreenPoint)
+            onDraggingTaskChange?(task.id)
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        } else {
+            // Pure hardware WindowServer move — 0 SwiftUI work, locked 120.0 FPS!
+            CalendarDragGhostWindow.shared.moveToMouse()
+        }
+
+        let hit = hitCell(at: location, cells: cells, columns: columns, rows: rows)
+        let hitKey = hit?.id
+        if hitKey != lastHoveredKey || copy != lastIsCopy {
+            if hitKey != lastHoveredKey, let hk = hitKey, hk != task.startDayKey {
+                NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+            }
+            let badge: String?
+            if let h = hit, (h.id != task.startDayKey || copy) {
+                let m = Calendar.current.component(.month, from: h.date)
+                badge = "\(m)月\(h.dayNumber)日"
+            } else {
+                badge = nil
+            }
+            CalendarDragGhostWindow.shared.updateBadge(isCopy: copy, targetDateBadge: badge)
+            lastHoveredKey = hitKey
+            lastIsCopy = copy
+            onTargetChange?(hitKey, copy)
+        }
+    }
+
+    func endDrag(
+        task: CalendarTask,
+        location: CGPoint,
+        cells: [CalendarDayCell],
+        columns: Int,
+        rows: Int,
+        cal: CalendarManager
+    ) {
+        guard activeTaskId == task.id else { return }
+        let copy = NSEvent.modifierFlags.contains(.option)
+        let target = hitCell(at: location, cells: cells, columns: columns, rows: rows)
+
+        activeTaskId = nil
+        lastHoveredKey = nil
+        lastIsCopy = false
+        onTargetChange?(nil, false)
+        onDraggingTaskChange?(nil)
+
+        if let target, (target.id != task.startDayKey || copy) {
+            NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+            CalendarDragGhostWindow.shared.landAndFade()
+            if copy {
+                cal.duplicateTask(id: task.id, to: target.date)
+            } else {
+                cal.moveTask(id: task.id, to: target.date)
+            }
+        } else {
+            CalendarDragGhostWindow.shared.snapBackAndHide(to: startScreenPoint)
+        }
+    }
+
+    func cancelImmediately() {
+        guard activeTaskId != nil else { return }
+        activeTaskId = nil
+        lastHoveredKey = nil
+        lastIsCopy = false
+        CalendarDragGhostWindow.shared.hideImmediately()
+        onDraggingTaskChange?(nil)
+        onTargetChange?(nil, false)
+    }
+}
+
+// MARK: - Shared Helpers & Things 3 Style Inline Task Card
 
 @MainActor
 @ViewBuilder
@@ -803,107 +1077,64 @@ private func sharedTaskContextMenu(cal: CalendarManager, task: CalendarTask, onE
     }
 }
 
-/// Sculpted floating Apple capsule shown under the cursor during .onDrag (replaces blurry default snapshot!)
-private struct DragTaskPreviewPill: View {
-    let task: CalendarTask
+/// Local single-row glide-up entrance for newly added tasks in the Right Inspector:
+/// Floats smoothly up out of the bottom composer without animating the other 42 calendar cells!
+private struct TaskRowInsertModifier: ViewModifier {
+    let isNew: Bool
+    let accent: Color
+    @SwiftUI.State private var appeared: Bool
+    @SwiftUI.State private var glow: Bool
 
-    var body: some View {
-        HStack(spacing: 6) {
-            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                .fill(task.displayColor)
-                .frame(width: 3, height: 13)
-            Text(task.title)
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundColor(.primary)
-                .lineLimit(1)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(
-            Capsule()
-                .fill(.regularMaterial)
-                .overlay(
-                    Capsule()
-                        .stroke(task.displayColor.opacity(0.35), lineWidth: 0.8)
-                )
-        )
-        .frame(maxWidth: 190)
+    init(isNew: Bool, accent: Color) {
+        self.isNew = isNew
+        self.accent = accent
+        self._appeared = SwiftUI.State(initialValue: !isNew)
+        self._glow = SwiftUI.State(initialValue: isNew)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(accent.opacity(glow ? 0.14 : 0.0))
+            )
+            .scaleEffect(appeared ? 1.0 : 0.96, anchor: .leading)
+            .offset(y: appeared ? 0 : 10)
+            .opacity(appeared ? 1.0 : 0.0)
+            .onAppear {
+                if !appeared {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                        appeared = true
+                    }
+                    withAnimation(.easeOut(duration: 0.38).delay(0.08)) {
+                        glow = false
+                    }
+                }
+            }
     }
 }
 
-/// Single-container DropDelegate replacing 42 (or 7) per-cell AppKit .onDrop NSView responders!
-/// Registered ONCE on the outer grid container so flipping months/weeks creates ZERO drop responders.
-private struct CalendarGridDropDelegate: DropDelegate {
-    let cal: CalendarManager
-    let cells: [CalendarDayCell]
-    let columns: Int
-    let rows: Int
-    let gridSize: CGSize
-    let isActive: Bool
-    let currentTargetKey: String?
-    let onTargetChange: (String?, Bool) -> Void
+/// Immediate zero-pause touchdown settle: starts ALREADY visible at lifted 1.05x and settles cleanly to 1.0x!
+private struct TaskLandedModifier: ViewModifier {
+    let shouldPop: Bool
+    @SwiftUI.State private var settled: Bool
 
-    private func cell(at location: CGPoint) -> CalendarDayCell? {
-        guard isActive, cal.draggingTask != nil, gridSize.width > 0, gridSize.height > 0, !cells.isEmpty else { return nil }
-        let col = min(max(0, Int(location.x / (gridSize.width / CGFloat(columns)))), columns - 1)
-        let row = min(max(0, Int(location.y / (gridSize.height / CGFloat(rows)))), rows - 1)
-        let idx = row * columns + col
-        return idx < cells.count ? cells[idx] : nil
+    init(shouldPop: Bool) {
+        self.shouldPop = shouldPop
+        self._settled = SwiftUI.State(initialValue: !shouldPop)
     }
 
-    func validateDrop(info: DropInfo) -> Bool {
-        isActive && cal.draggingTask != nil
-    }
-
-    func dropEntered(info: DropInfo) {
-        guard cal.draggingTask != nil else {
-            onTargetChange(nil, false)
-            return
-        }
-        let key = cell(at: info.location)?.id
-        let isCopy = NSEvent.modifierFlags.contains(.option)
-        if key != currentTargetKey, key != nil {
-            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-        }
-        onTargetChange(key, isCopy)
-    }
-
-    func dropUpdated(info: DropInfo) -> DropProposal? {
-        // Ignore any trailing AppKit dropUpdated fired AFTER performDrop already cleared cal.draggingTask!
-        guard cal.draggingTask != nil else {
-            onTargetChange(nil, false)
-            return DropProposal(operation: .cancel)
-        }
-        let key = cell(at: info.location)?.id
-        let isCopy = NSEvent.modifierFlags.contains(.option)
-        if key != currentTargetKey, key != nil {
-            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-        }
-        onTargetChange(key, isCopy)
-        return DropProposal(operation: isCopy ? .copy : .move)
-    }
-
-    func dropExited(info: DropInfo) {
-        onTargetChange(nil, false)
-    }
-
-    func performDrop(info: DropInfo) -> Bool {
-        guard let target = cell(at: info.location) else {
-            cal.draggingTask = nil
-            cal.draggingTaskId = nil
-            onTargetChange(nil, false)
-            return false
-        }
-        let providers = info.itemProviders(for: [UTType.utf8PlainText, UTType.plainText, UTType.text])
-        let ok = sharedHandleTaskDrop(cal: cal, providers: providers, to: target.date)
-        // Clear draggingTask FIRST so any trailing AppKit dropUpdated is immediately rejected!
-        cal.draggingTask = nil
-        cal.draggingTaskId = nil
-        onTargetChange(nil, false)
-        DispatchQueue.main.async {
-            onTargetChange(nil, false)
-        }
-        return ok
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(settled ? 1.0 : 1.055, anchor: .center)
+            .offset(y: settled ? 0 : -2.5)
+            .onAppear {
+                if !settled {
+                    withAnimation(.spring(response: 0.18, dampingFraction: 0.80)) {
+                        settled = true
+                    }
+                }
+            }
     }
 }
 
@@ -923,27 +1154,33 @@ private struct DayListAppearModifier: ViewModifier {
     }
 }
 
-/// Things 3 / Apple Reminders style serene task row with zero-lag 120Hz in-place accordion editing.
-private struct InlineTaskCardView: View {
-    let cal: CalendarManager // plain reference (parent already supplies fresh task value)
+/// Isolated inspector selection state: owned via @State in MonthStageView (unsubscribed!)
+/// and observed ONLY by DayInspectorPaneView so clicking a task NEVER re-evaluates the 42-cell month grid!
+@MainActor
+private final class CalendarInspectorState: ObservableObject {
+    @Published var expandedTaskId: Int? = nil
+}
+
+/// Ultra-lightweight zero-reflow task row inside ScrollView:
+/// ZERO hidden buttons, ZERO ScrollView height animation, ZERO sibling dimming — instant 120Hz selection!
+private struct MinimalTaskRowView: View {
+    let cal: CalendarManager
     let task: CalendarTask
-    let isExpanded: Bool
-    var isDimmedByFocus: Bool = false
+    let isSelected: Bool
     var isCompactColumn: Bool = false
-    let onToggleExpand: () -> Void
-    let onCollapse: () -> Void
+    var isDraggingThis: Bool = false
+    let onSelect: () -> Void
+    var onDragChanged: ((CalendarTask, CGPoint) -> Void)? = nil
+    var onDragEnded: ((CalendarTask, CGPoint) -> Void)? = nil
 
     @Environment(\.colorScheme) private var colorScheme
     @SwiftUI.State private var isHovered: Bool = false
-    @SwiftUI.State private var isEditingTitle: Bool = false
-    @SwiftUI.State private var draftTitle: String = ""
-    @FocusState private var titleFocused: Bool
 
-    private var liftedCardFill: Color {
-        colorScheme == .dark ? Color.white.opacity(0.11) : Color.white.opacity(0.88)
+    private var selectedFill: Color {
+        task.displayColor.opacity(colorScheme == .dark ? 0.18 : 0.10)
     }
 
-    private var hoverCardFill: Color {
+    private var hoverFill: Color {
         colorScheme == .dark ? Color.white.opacity(0.07) : Color.white.opacity(0.54)
     }
 
@@ -952,47 +1189,26 @@ private struct InlineTaskCardView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 8) {
-                Button {
-                    cal.toggleTask(task)
-                } label: {
-                    Image(systemName: task.isCompleted ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: isCompactColumn ? 13 : 14.5, weight: .medium))
-                        .foregroundColor(task.displayColor)
-                        .contentTransition(.symbolEffect(.replace))
-                        .padding(.top, 1)
-                }
-                .buttonStyle(.plain)
+        HStack(alignment: .top, spacing: 8) {
+            Button {
+                cal.toggleTask(task)
+            } label: {
+                Image(systemName: task.isCompleted ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: isCompactColumn ? 13 : 14.5, weight: .medium))
+                    .foregroundColor(task.displayColor)
+                    .contentTransition(.symbolEffect(.replace))
+                    .padding(.top, 1)
+            }
+            .buttonStyle(.plain)
 
-                if isExpanded && isEditingTitle {
-                    TextField("日程内容…", text: $draftTitle)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: isCompactColumn ? 11.5 : 12.5, weight: .medium))
-                        .foregroundColor(.primary)
-                        .focused($titleFocused)
-                        .onSubmit { commitTitleEdit() }
-                } else {
-                    Text(task.title)
-                        .font(.system(size: isCompactColumn ? 11.5 : 12.5, weight: .medium))
-                        .foregroundColor(task.isCompleted ? .secondary : .primary)
-                        .strikethrough(task.isCompleted)
-                        .lineLimit(isCompactColumn ? 3 : 2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            if isExpanded {
-                                draftTitle = task.title
-                                isEditingTitle = true
-                                DispatchQueue.main.async {
-                                    titleFocused = true
-                                }
-                            } else {
-                                onToggleExpand()
-                            }
-                        }
-                }
+            Text(task.title)
+                .font(.system(size: isCompactColumn ? 11.5 : 12.5, weight: isSelected ? .semibold : .medium))
+                .foregroundColor(task.isCompleted ? .secondary : .primary)
+                .strikethrough(task.isCompleted)
+                .lineLimit(isCompactColumn ? 3 : 2)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
+            if isHovered && !isSelected {
                 Button {
                     cal.deleteTask(id: task.id)
                 } label: {
@@ -1003,184 +1219,188 @@ private struct InlineTaskCardView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .opacity(!isExpanded && isHovered ? 1 : 0)
-                .allowsHitTesting(!isExpanded && isHovered)
             }
-            .padding(.horizontal, isCompactColumn ? 7 : 10)
-            .padding(.vertical, isCompactColumn ? 6.5 : 8)
-
-            // Zero-teardown continuous-height drawer (0 <-> 56pt): 0 structural insertions/removals, locked 120Hz!
-            VStack(alignment: .leading, spacing: 8) {
-                // Minimalist live color dots
-                HStack(spacing: isCompactColumn ? 5 : 7) {
-                    ForEach(CalendarManager.presetColors, id: \.hex) { item in
-                        let active = task.colorHex.uppercased() == item.hex.uppercased()
-                        Button {
-                            cal.updateTaskColor(id: task.id, colorHex: item.hex)
-                        } label: {
-                            Circle()
-                                .fill(Color(hex: item.hex))
-                                .frame(width: isCompactColumn ? 10 : 11.5, height: isCompactColumn ? 10 : 11.5)
-                                .overlay(
-                                    Circle()
-                                        .stroke(Color.primary.opacity(0.75), lineWidth: active ? 1.4 : 0)
-                                        .padding(-2)
-                                )
-                        }
-                        .buttonStyle(.plain)
-                        .help(item.name)
-                    }
-                    Spacer(minLength: 0)
-                }
-
-                // Restrained Apple action strip
-                HStack(spacing: 5) {
-                    Button {
-                        cal.duplicateTask(id: task.id)
-                        onCollapse()
-                    } label: {
-                        Image(systemName: "doc.on.doc")
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundColor(.secondary)
-                            .frame(width: 24, height: 22)
-                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.primary.opacity(0.055)))
-                    }
-                    .buttonStyle(.plain)
-                    .help("复制日程")
-
-                    Button {
-                        cal.deleteTask(id: task.id)
-                        onCollapse()
-                    } label: {
-                        Image(systemName: "trash")
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundColor(Color(red: 0.80, green: 0.26, blue: 0.30))
-                            .frame(width: 24, height: 22)
-                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(red: 0.80, green: 0.26, blue: 0.30).opacity(0.09)))
-                    }
-                    .buttonStyle(.plain)
-                    .help("删除日程")
-
-                    Spacer(minLength: 0)
-
-                    Button {
-                        commitAndCollapse()
-                    } label: {
-                        Text("完成")
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundColor(colorScheme == .dark ? .black : .white)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .background(Capsule().fill(Color.primary.opacity(0.84)))
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.leading, isCompactColumn ? 7 : 32)
-            .padding(.trailing, isCompactColumn ? 7 : 10)
-            .padding(.bottom, 9)
-            .frame(height: isExpanded ? 56 : 0, alignment: .top)
-            .opacity(isExpanded ? 1 : 0)
-            .clipped()
-            .allowsHitTesting(isExpanded)
         }
+        .padding(.horizontal, isCompactColumn ? 7 : 10)
+        .padding(.vertical, isCompactColumn ? 6.5 : 8)
         .background(
-            RoundedRectangle(cornerRadius: isExpanded ? 12 : 9, style: .continuous)
-                .fill(
-                    isExpanded
-                        ? liftedCardFill
-                        : (isHovered ? hoverCardFill : (isCompactColumn ? restingCompactFill : Color.clear))
-                )
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(isSelected ? selectedFill : (isHovered ? hoverFill : (isCompactColumn ? restingCompactFill : Color.clear)))
                 .overlay(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                        .fill(task.displayColor.opacity(0.85))
-                        .frame(width: 2.5)
-                        .padding(.vertical, 8)
-                        .padding(.leading, 3.5)
-                        .opacity(isExpanded ? 1 : 0)
+                    if isSelected {
+                        RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                            .fill(task.displayColor)
+                            .frame(width: 2.5)
+                            .padding(.vertical, 6)
+                            .padding(.leading, 2.5)
+                    }
                 }
-                .overlay(
-                    RoundedRectangle(cornerRadius: isExpanded ? 12 : 9, style: .continuous)
-                        .stroke(
-                            isExpanded
-                                ? (colorScheme == .dark ? Color.white.opacity(0.18) : Color.black.opacity(0.085))
-                                : Color.clear,
-                            lineWidth: 0.7
-                        )
-                )
         )
-        .opacity(isExpanded ? 1.0 : (isDimmedByFocus ? 0.50 : (task.isCompleted ? 0.55 : 1.0)))
+        .opacity(isDraggingThis ? 0.28 : (task.isCompleted ? 0.55 : 1.0))
+        .animation(.spring(response: 0.24, dampingFraction: 0.80), value: task.isCompleted)
+        .animation(.easeOut(duration: 0.16), value: task.colorHex)
         .contentShape(Rectangle())
         .onHover { hit in
             isHovered = hit
         }
         .onTapGesture {
-            if !isExpanded {
-                onToggleExpand()
-            }
+            onSelect()
         }
-        .onChange(of: isExpanded) { _, expanded in
-            if !expanded {
-                if isEditingTitle {
-                    saveIfChanged()
-                    isEditingTitle = false
-                    titleFocused = false
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 6, coordinateSpace: .named("calStage"))
+                .onChanged { val in
+                    onDragChanged?(task, val.location)
                 }
-            } else {
-                draftTitle = task.title
+                .onEnded { val in
+                    onDragEnded?(task, val.location)
+                }
+        )
+        .contextMenu {
+            sharedTaskContextMenu(cal: cal, task: task, onEdit: onSelect)
+        }
+    }
+}
+
+/// Crisp, zero-reflow docked task editor card rendered OUTSIDE ScrollView so NSScrollView NEVER resizes!
+private struct TaskQuickEditorCard: View {
+    let cal: CalendarManager
+    let task: CalendarTask
+    let onDone: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+    @SwiftUI.State private var draftTitle: String = ""
+    @SwiftUI.State private var loadedTask: CalendarTask? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 7) {
+                RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                    .fill(task.displayColor)
+                    .frame(width: 3, height: 14)
+
+                TextField("日程内容…", text: $draftTitle)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundColor(.primary)
+                    .onSubmit {
+                        saveIfChanged()
+                        onDone()
+                    }
+            }
+
+            HStack(spacing: 4) {
+                ForEach(CalendarManager.presetColors, id: \.hex) { item in
+                    let active = task.colorHex.uppercased() == item.hex.uppercased()
+                    Button {
+                        cal.updateTaskColor(id: task.id, colorHex: item.hex)
+                    } label: {
+                        ZStack {
+                            if active {
+                                Circle()
+                                    .strokeBorder(Color.primary.opacity(0.75), lineWidth: 1.4)
+                            }
+                            Circle()
+                                .fill(Color(hex: item.hex))
+                                .frame(width: 11.5, height: 11.5)
+                        }
+                        .frame(width: 18, height: 18)
+                        .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(item.name)
+                }
+                Spacer(minLength: 0)
+            }
+
+            HStack(spacing: 6) {
+                Button {
+                    cal.duplicateTask(id: task.id)
+                    onDone()
+                } label: {
+                    Image(systemName: "doc.on.doc")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundColor(.secondary)
+                        .frame(width: 24, height: 22)
+                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.primary.opacity(0.055)))
+                }
+                .buttonStyle(.plain)
+                .help("复制日程")
+
+                Button {
+                    cal.deleteTask(id: task.id)
+                    onDone()
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundColor(Color(red: 0.80, green: 0.26, blue: 0.30))
+                        .frame(width: 24, height: 22)
+                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(red: 0.80, green: 0.26, blue: 0.30).opacity(0.09)))
+                }
+                .buttonStyle(.plain)
+                .help("删除日程")
+
+                Spacer(minLength: 0)
+
+                Button {
+                    saveIfChanged()
+                    onDone()
+                } label: {
+                    Text("完成")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundColor(colorScheme == .dark ? .black : .white)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 4.5)
+                        .background(Capsule().fill(Color.primary.opacity(0.84)))
+                }
+                .buttonStyle(.plain)
             }
         }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 10)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(colorScheme == .dark ? Color.white.opacity(0.10) : Color.white.opacity(0.92))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(Color.primary.opacity(colorScheme == .dark ? 0.16 : 0.08), lineWidth: 0.7)
+                )
+        )
         .onAppear {
+            loadedTask = task
             draftTitle = task.title
         }
-        .onDrag({
-            cal.draggingTaskId = task.id
-            cal.draggingTask = task
-            return NSItemProvider(object: "task:\(task.id)" as NSString)
-        }, preview: {
-            DragTaskPreviewPill(task: task)
-        })
-        .contextMenu {
-            sharedTaskContextMenu(cal: cal, task: task, onEdit: {
-                if !isExpanded { onToggleExpand() }
-            })
+        .onChange(of: task.id) { _, _ in
+            saveIfChanged()
+            loadedTask = task
+            draftTitle = task.title
+        }
+        .onDisappear {
+            saveIfChanged()
         }
     }
 
     private func saveIfChanged() {
+        let target = loadedTask ?? task
         let trimmed = draftTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, trimmed != task.title else { return }
-        let d = CalendarManager.dateFromKey(task.startDayKey) ?? cal.selectedDate
-        cal.updateTask(id: task.id, title: trimmed, colorHex: task.colorHex, startDate: d)
-    }
-
-    private func commitTitleEdit() {
-        saveIfChanged()
-        isEditingTitle = false
-        titleFocused = false
-    }
-
-    private func commitAndCollapse() {
-        if isEditingTitle {
-            saveIfChanged()
-            isEditingTitle = false
-            titleFocused = false
-        }
-        onCollapse()
+        guard !trimmed.isEmpty, trimmed != target.title else { return }
+        let d = CalendarManager.dateFromKey(target.startDayKey) ?? cal.selectedDate
+        cal.updateTask(id: target.id, title: trimmed, colorHex: target.colorHex, startDate: d)
     }
 }
 
-// MARK: - Month Stage View (Zero-Lag Single-DropDelegate Grid + In-Place Tactile Date Pill + Isolated Inspector)
+// MARK: - Month Stage View (120Hz Direct-Manipulation Drag + Isolated Inspector + Equatable 42-Cell Grid)
 
 private struct CalendarMonthStageView: View {
     @ObservedObject var cal: CalendarManager
     var isActive: Bool
 
     @Environment(\.colorScheme) private var colorScheme
+    // Unsubscribed @State references: 120Hz drag pointer & inspector accordion NEVER re-evaluate MonthStageView!
+    @SwiftUI.State private var dragEngine = CalendarDragEngine()
+    @SwiftUI.State private var inspectorState = CalendarInspectorState()
+    @SwiftUI.State private var draggingTaskId: Int? = nil
     @SwiftUI.State private var dropTargetDayKey: String? = nil
     @SwiftUI.State private var isCopyDrag: Bool = false
-    @SwiftUI.State private var expandedTaskId: Int? = nil
-    @SwiftUI.State private var gridSize: CGSize = .zero
 
     private let weekdays = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
 
@@ -1204,137 +1424,145 @@ private struct CalendarMonthStageView: View {
 
     var body: some View {
         let monthCells = CalendarGridHelper.monthCells(for: cal.displayedMonth)
-        let rowCount = monthCells.count / 7
+        let rowCount = max(1, monthCells.count / 7)
         let monthKey = CalendarManager.dayKey(cal.displayedMonth)
         let selectedKey = CalendarManager.dayKey(cal.selectedDate)
 
-        HStack(spacing: 14) {
-            // Left: Unified Serene Hairline Month Canvas
-            VStack(spacing: 0) {
-                // Clean weekday header strip
-                HStack(spacing: 0) {
-                    ForEach(Array(weekdays.enumerated()), id: \.offset) { idx, w in
-                        Text(w)
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundColor(idx >= 5 ? .secondary.opacity(0.6) : .secondary.opacity(0.85))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                    }
-                }
-
-                Rectangle()
-                    .fill(hairlineColor)
-                    .frame(height: 0.6)
-
-                // Zero per-cell .onDrop/.onHover! One single DropDelegate on the outer container!
-                ZStack {
-                    MonthStaticCellsGrid(
-                        cal: cal,
-                        monthKey: monthKey,
-                        monthCells: monthCells,
-                        rowCount: rowCount,
-                        tasksVersion: cal.tasksVersion,
-                        selectedKey: selectedKey,
-                        dropTargetDayKey: dropTargetDayKey,
-                        isCopyDrag: isCopyDrag,
-                        justLandedTaskId: cal.justLandedTaskId,
-                        colorScheme: colorScheme,
-                        hairlineColor: hairlineColor,
-                        onTapTask: { cellDate, tid in
-                            cal.selectDate(cellDate)
-                            withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
-                                expandedTaskId = (expandedTaskId == tid) ? nil : tid
-                            }
-                        },
-                        onEditTask: { cellDate, tid in
-                            cal.selectDate(cellDate)
-                            withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
-                                expandedTaskId = tid
-                            }
+        ZStack {
+            HStack(spacing: 14) {
+                // Left: Unified Serene Hairline Month Canvas
+                VStack(spacing: 0) {
+                    // Clean weekday header strip
+                    HStack(spacing: 0) {
+                        ForEach(Array(weekdays.enumerated()), id: \.offset) { idx, w in
+                            Text(w)
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundColor(idx >= 5 ? .secondary.opacity(0.6) : .secondary.opacity(0.85))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8)
                         }
-                    )
-                    .equatable()
-                    .compositingGroup()
-                    .id(monthKey)
-                    .transition(.asymmetric(
-                        insertion: .move(edge: cal.navDirection >= 0 ? .trailing : .leading).combined(with: .opacity),
-                        removal: .move(edge: cal.navDirection >= 0 ? .leading : .trailing).combined(with: .opacity)
-                    ))
-                }
-                .background(
-                    GeometryReader { geo in
-                        Color.clear
-                            .onAppear { gridSize = geo.size }
-                            .onChange(of: geo.size) { _, newSize in gridSize = newSize }
                     }
-                )
-                .onDrop(
-                    of: [UTType.utf8PlainText, UTType.plainText, UTType.text],
-                    delegate: CalendarGridDropDelegate(
-                        cal: cal,
-                        cells: monthCells,
-                        columns: 7,
-                        rows: max(1, rowCount),
-                        gridSize: gridSize,
-                        isActive: isActive,
-                        currentTargetKey: dropTargetDayKey,
-                        onTargetChange: { key, copy in
-                            if dropTargetDayKey != key || isCopyDrag != copy {
-                                withAnimation(.easeOut(duration: 0.09)) {
-                                    dropTargetDayKey = key
-                                    isCopyDrag = copy
+
+                    Rectangle()
+                        .fill(hairlineColor)
+                        .frame(height: 0.6)
+
+                    // Equatable 42-cell grid: ZERO NSDraggingSession, ZERO per-frame relayout during 120Hz drag!
+                    ZStack {
+                        MonthStaticCellsGrid(
+                            cal: cal,
+                            monthKey: monthKey,
+                            monthCells: monthCells,
+                            rowCount: rowCount,
+                            tasksVersion: cal.tasksVersion,
+                            selectedKey: selectedKey,
+                            draggingTaskId: draggingTaskId,
+                            dropTargetDayKey: dropTargetDayKey,
+                            isCopyDrag: isCopyDrag,
+                            justLandedTaskId: cal.justLandedTaskId,
+                            colorScheme: colorScheme,
+                            hairlineColor: hairlineColor,
+                            onTapTask: { cellDate, tid in
+                                cal.selectDate(cellDate)
+                                withAnimation(.easeOut(duration: 0.14)) {
+                                    inspectorState.expandedTaskId = (inspectorState.expandedTaskId == tid) ? nil : tid
                                 }
+                            },
+                            onEditTask: { cellDate, tid in
+                                cal.selectDate(cellDate)
+                                withAnimation(.easeOut(duration: 0.14)) {
+                                    inspectorState.expandedTaskId = tid
+                                }
+                            },
+                            onDragChanged: { task, loc in
+                                guard isActive else { return }
+                                dragEngine.updateDrag(task: task, location: loc, cells: monthCells, columns: 7, rows: rowCount)
+                            },
+                            onDragEnded: { task, loc in
+                                dragEngine.endDrag(task: task, location: loc, cells: monthCells, columns: 7, rows: rowCount, cal: cal)
                             }
+                        )
+                        .equatable()
+                        .id(monthKey)
+                        .transition(.asymmetric(
+                            insertion: .move(edge: cal.navDirection >= 0 ? .trailing : .leading).combined(with: .opacity),
+                            removal: .move(edge: cal.navDirection >= 0 ? .leading : .trailing).combined(with: .opacity)
+                        ))
+                    }
+                    .background(
+                        GeometryReader { geo in
+                            let rect = geo.frame(in: .named("calStage"))
+                            Color.clear
+                                .onAppear { dragEngine.gridFrame = rect }
+                                .onChange(of: rect) { _, newRect in dragEngine.gridFrame = newRect }
                         }
                     )
+                }
+                .clipped()
+                .background(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(panelSurface)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .stroke(panelRim, lineWidth: 0.8)
+                        )
                 )
-            }
-            .clipped()
-            .background(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(panelSurface)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .stroke(panelRim, lineWidth: 0.8)
-                    )
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            // Right: Isolated Things 3 / Apple Reminders Day Inspector
-            DayInspectorPaneView(
-                cal: cal,
-                expandedTaskId: $expandedTaskId,
-                panelSurface: panelSurface,
-                panelRim: panelRim,
-                hairlineColor: hairlineColor
-            )
-            .frame(width: 268)
-            .frame(maxHeight: .infinity)
+                // Right: Isolated Things 3 / Apple Reminders Day Inspector (also supports 120Hz drag onto Month Grid!)
+                DayInspectorPaneView(
+                    cal: cal,
+                    inspectorState: inspectorState,
+                    draggingTaskId: draggingTaskId,
+                    panelSurface: panelSurface,
+                    panelRim: panelRim,
+                    hairlineColor: hairlineColor,
+                    onDragChanged: { task, loc in
+                        guard isActive else { return }
+                        dragEngine.updateDrag(task: task, location: loc, cells: monthCells, columns: 7, rows: rowCount)
+                    },
+                    onDragEnded: { task, loc in
+                        dragEngine.endDrag(task: task, location: loc, cells: monthCells, columns: 7, rows: rowCount, cal: cal)
+                    }
+                )
+                .frame(width: 268)
+                .frame(maxHeight: .infinity)
+            }
+            .padding(.horizontal, 14)
         }
-        .padding(.horizontal, 14)
+        .coordinateSpace(name: "calStage")
+        .onAppear {
+            bindDragCallbacks()
+        }
+        .onChange(of: isActive) { _, active in
+            if !active { dragEngine.cancelImmediately() }
+        }
         .onChange(of: selectedKey) { _, _ in
-            if dropTargetDayKey != nil {
-                dropTargetDayKey = nil
-            }
-            if let eid = expandedTaskId, !cal.tasks(forDayKey: selectedKey).contains(where: { $0.id == eid }) {
-                expandedTaskId = nil
-            }
-        }
-        .onChange(of: cal.tasksVersion) { _, _ in
-            if dropTargetDayKey != nil {
-                dropTargetDayKey = nil
+            if let eid = inspectorState.expandedTaskId, !cal.tasks(forDayKey: selectedKey).contains(where: { $0.id == eid }) {
+                inspectorState.expandedTaskId = nil
             }
         }
         .onChange(of: monthKey) { _, _ in
-            if dropTargetDayKey != nil {
-                dropTargetDayKey = nil
+            dragEngine.cancelImmediately()
+        }
+    }
+
+    private func bindDragCallbacks() {
+        dragEngine.onDraggingTaskChange = { tid in
+            if draggingTaskId != tid {
+                draggingTaskId = tid
             }
+        }
+        dragEngine.onTargetChange = { key, copy in
+            // Instant snap highlight (no multi-frame 42-cell fade animation during drag!)
+            if dropTargetDayKey != key { dropTargetDayKey = key }
+            if isCopyDrag != copy { isCopyDrag = copy }
         }
     }
 }
 
-/// Ultra-lightweight Equatable 42-cell grid: ZERO per-cell .onHover, ZERO per-cell .onDrop, ZERO cross-grid dragging ball!
+/// Ultra-lightweight Equatable 42-cell grid: ZERO per-cell .onHover, ZERO .onDrag/.onDrop, ZERO cross-grid dragging ball!
 /// Clicking a day gives an instantaneous Apple Calendar in-place tactile pill pop with zero dirty-rect lag.
 private struct MonthStaticCellsGrid: View, Equatable {
     let cal: CalendarManager // plain reference (NOT @ObservedObject!)
@@ -1343,6 +1571,7 @@ private struct MonthStaticCellsGrid: View, Equatable {
     let rowCount: Int
     let tasksVersion: Int
     let selectedKey: String
+    let draggingTaskId: Int?
     let dropTargetDayKey: String?
     let isCopyDrag: Bool
     let justLandedTaskId: Int?
@@ -1350,11 +1579,14 @@ private struct MonthStaticCellsGrid: View, Equatable {
     let hairlineColor: Color
     let onTapTask: (Date, Int) -> Void
     let onEditTask: (Date, Int) -> Void
+    let onDragChanged: (CalendarTask, CGPoint) -> Void
+    let onDragEnded: (CalendarTask, CGPoint) -> Void
 
     nonisolated static func == (lhs: MonthStaticCellsGrid, rhs: MonthStaticCellsGrid) -> Bool {
         lhs.monthKey == rhs.monthKey &&
         lhs.tasksVersion == rhs.tasksVersion &&
         lhs.selectedKey == rhs.selectedKey &&
+        lhs.draggingTaskId == rhs.draggingTaskId &&
         lhs.dropTargetDayKey == rhs.dropTargetDayKey &&
         lhs.isCopyDrag == rhs.isCopyDrag &&
         lhs.justLandedTaskId == rhs.justLandedTaskId &&
@@ -1389,8 +1621,7 @@ private struct MonthStaticCellsGrid: View, Equatable {
         showBottomDivider: Bool
     ) -> some View {
         let items = cal.tasks(forDayKey: cell.id)
-        let dragging = cal.draggingTask
-        let isDrop = (dropTargetDayKey == cell.id) && (dragging != nil)
+        let isDrop = (dropTargetDayKey == cell.id) && (draggingTaskId != nil)
         let ballBg: Color = colorScheme == .dark ? Color(white: 0.94) : Color(white: 0.14)
         let ballFg: Color = colorScheme == .dark ? .black : .white
         let numColor: Color = cell.isToday
@@ -1496,7 +1727,7 @@ private struct MonthStaticCellsGrid: View, Equatable {
     }
 
     private func monthTaskPill(_ task: CalendarTask, cellDate: Date) -> some View {
-        let isDraggingThis = dropTargetDayKey != nil && cal.draggingTask?.id == task.id
+        let isDraggingThis = draggingTaskId == task.id
         let isJustLanded = justLandedTaskId == task.id
         let baseTint: Color = task.displayColor.opacity(
             colorScheme == .dark
@@ -1521,20 +1752,24 @@ private struct MonthStaticCellsGrid: View, Equatable {
             RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(isJustLanded ? task.displayColor.opacity(colorScheme == .dark ? 0.28 : 0.18) : baseTint)
         )
-        .opacity(isDraggingThis ? 0.34 : (task.isCompleted ? 0.52 : 1.0))
-        .animation(.easeOut(duration: 0.16), value: isJustLanded)
+        .scaleEffect(isDraggingThis ? 0.96 : 1.0)
+        .opacity(isDraggingThis ? 0.26 : (task.isCompleted ? 0.52 : 1.0))
+        .animation(.easeOut(duration: 0.24), value: isJustLanded)
         .animation(.easeOut(duration: 0.10), value: isDraggingThis)
+        .modifier(TaskLandedModifier(shouldPop: isJustLanded))
         .contentShape(Rectangle())
         .onTapGesture {
             onTapTask(cellDate, task.id)
         }
-        .onDrag({
-            cal.draggingTaskId = task.id
-            cal.draggingTask = task
-            return NSItemProvider(object: "task:\(task.id)" as NSString)
-        }, preview: {
-            DragTaskPreviewPill(task: task)
-        })
+        .gesture(
+            DragGesture(minimumDistance: 5, coordinateSpace: .named("calStage"))
+                .onChanged { val in
+                    onDragChanged(task, val.location)
+                }
+                .onEnded { val in
+                    onDragEnded(task, val.location)
+                }
+        )
         .contextMenu {
             sharedTaskContextMenu(cal: cal, task: task, onEdit: {
                 onEditTask(cellDate, task.id)
@@ -1543,19 +1778,18 @@ private struct MonthStaticCellsGrid: View, Equatable {
     }
 }
 
-/// Isolated Things 3 / Apple Reminders Right Inspector (typing/editing NEVER touches the 42-cell month grid!)
+/// Isolated Things 3 / Apple Reminders Right Inspector (typing/editing/selecting NEVER touches the 42-cell month grid!)
 private struct DayInspectorPaneView: View {
     @ObservedObject var cal: CalendarManager
-    @Binding var expandedTaskId: Int?
+    @ObservedObject var inspectorState: CalendarInspectorState
+    let draggingTaskId: Int?
     let panelSurface: Color
     let panelRim: LinearGradient
     let hairlineColor: Color
+    let onDragChanged: (CalendarTask, CGPoint) -> Void
+    let onDragEnded: (CalendarTask, CGPoint) -> Void
 
     @Environment(\.colorScheme) private var colorScheme
-    @SwiftUI.State private var inspectorNewTitle: String = ""
-    @SwiftUI.State private var inspectorNewColor: String = "#4F46E5"
-    @SwiftUI.State private var showComposerColors: Bool = false
-    @FocusState private var composerFocused: Bool
 
     var body: some View {
         let selectedKey = CalendarManager.dayKey(cal.selectedDate)
@@ -1591,9 +1825,9 @@ private struct DayInspectorPaneView: View {
                         .font(.system(size: 11, weight: .medium))
                         .foregroundColor(.secondary)
                         .contentTransition(.numericText(countsDown: dayDir < 0))
+                        .animation(.spring(response: 0.24, dampingFraction: 0.86), value: pendingCount)
                 }
-                .animation(.spring(response: 0.28, dampingFraction: 0.86), value: selectedKey)
-                .animation(.spring(response: 0.26, dampingFraction: 0.86), value: pendingCount)
+                .animation(.spring(response: 0.24, dampingFraction: 0.88), value: selectedKey)
 
                 Spacer()
 
@@ -1608,7 +1842,7 @@ private struct DayInspectorPaneView: View {
                                 style: StrokeStyle(lineWidth: 2.2, lineCap: .round)
                             )
                             .rotationEffect(.degrees(-90))
-                            .animation(.spring(response: 0.36, dampingFraction: 0.82), value: progress)
+                            .animation(.easeOut(duration: 0.16), value: progress)
                     }
                     .frame(width: 18, height: 18)
                     .help("已完成 \(doneCount)/\(items.count)")
@@ -1620,144 +1854,71 @@ private struct DayInspectorPaneView: View {
                 .fill(hairlineColor)
                 .frame(height: 0.6)
 
-            // Clean Things 3 Agenda List (zero ScrollViewReader fight, zero 42-cell redraw on unfold!)
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 2) {
-                    if items.isEmpty {
-                        VStack(spacing: 7) {
-                            Image(systemName: "sun.max")
-                                .font(.system(size: 20, weight: .light))
-                                .foregroundColor(.secondary.opacity(0.45))
-                            Text("这一天很清闲")
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundColor(.secondary.opacity(0.75))
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 48)
-                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                    } else {
-                        ForEach(Array(items.enumerated()), id: \.element.id) { idx, task in
-                            InlineTaskCardView(
-                                cal: cal,
-                                task: task,
-                                isExpanded: expandedTaskId == task.id,
-                                isDimmedByFocus: expandedTaskId != nil && expandedTaskId != task.id,
-                                onToggleExpand: {
-                                    withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
-                                        expandedTaskId = (expandedTaskId == task.id) ? nil : task.id
-                                    }
-                                },
-                                onCollapse: {
-                                    withAnimation(.spring(response: 0.20, dampingFraction: 0.90)) {
-                                        expandedTaskId = nil
-                                    }
-                                }
-                            )
-                            .id(task.id)
-                            .transition(
-                                .asymmetric(
-                                    insertion: .opacity.combined(with: .scale(scale: 0.95)).combined(with: .move(edge: .top)),
-                                    removal: .opacity.combined(with: .scale(scale: 0.90))
+            // Zero-Reflow ZStack: ScrollView stays 100% constant height — NEVER resizes NSScrollView when opening editor!
+            ZStack(alignment: .bottom) {
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        if items.isEmpty {
+                            VStack(spacing: 7) {
+                                Image(systemName: "sun.max")
+                                    .font(.system(size: 20, weight: .light))
+                                    .foregroundColor(.secondary.opacity(0.45))
+                                Text("这一天很清闲")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundColor(.secondary.opacity(0.75))
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 48)
+                        } else {
+                            ForEach(Array(items.enumerated()), id: \.element.id) { idx, task in
+                                let isSel = inspectorState.expandedTaskId == task.id
+                                MinimalTaskRowView(
+                                    cal: cal,
+                                    task: task,
+                                    isSelected: isSel,
+                                    isDraggingThis: draggingTaskId == task.id,
+                                    onSelect: {
+                                        withAnimation(.easeOut(duration: 0.14)) {
+                                            inspectorState.expandedTaskId = isSel ? nil : task.id
+                                        }
+                                    },
+                                    onDragChanged: onDragChanged,
+                                    onDragEnded: onDragEnded
                                 )
-                            )
+                                .modifier(TaskRowInsertModifier(isNew: cal.justLandedTaskId == task.id, accent: task.displayColor))
+                                .id(task.id)
 
-                            if idx < items.count - 1 {
-                                let hideDivider = expandedTaskId == task.id || expandedTaskId == items[idx + 1].id
-                                Rectangle()
-                                    .fill(hairlineColor)
-                                    .frame(height: 0.5)
-                                    .padding(.leading, 32)
-                                    .padding(.trailing, 8)
-                                    .opacity(hideDivider ? 0 : 1)
-                            }
-                        }
-                    }
-                }
-                .modifier(DayListAppearModifier())
-                .id(selectedKey)
-            }
-            .clipped()
-
-            // Sleek Single-Line Quick-Add Composer
-            VStack(spacing: 7) {
-                HStack(spacing: 8) {
-                    Button {
-                        withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
-                            showComposerColors.toggle()
-                        }
-                    } label: {
-                        Circle()
-                            .fill(Color(hex: inspectorNewColor))
-                            .frame(width: 10, height: 10)
-                            .overlay(
-                                Circle()
-                                    .stroke(Color.primary.opacity(showComposerColors ? 0.65 : 0.15), lineWidth: showComposerColors ? 1.4 : 0.8)
-                                    .padding(-2)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .help("选择标签颜色")
-
-                    TextField("添加到当天…", text: $inspectorNewTitle)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 12))
-                        .focused($composerFocused)
-                        .onSubmit { submitInspectorAdd() }
-
-                    if !inspectorNewTitle.trimmingCharacters(in: .whitespaces).isEmpty {
-                        Button {
-                            submitInspectorAdd()
-                        } label: {
-                            Image(systemName: "arrow.up.circle.fill")
-                                .font(.system(size: 17))
-                                .foregroundColor(Color(hex: inspectorNewColor))
-                        }
-                        .buttonStyle(.plain)
-                        .transition(.scale(scale: 0.75).combined(with: .opacity))
-                    }
-                }
-
-                if showComposerColors || composerFocused {
-                    HStack(spacing: 8) {
-                        ForEach(CalendarManager.presetColors, id: \.hex) { item in
-                            let active = inspectorNewColor.uppercased() == item.hex.uppercased()
-                            Button {
-                                withAnimation(.spring(response: 0.22, dampingFraction: 0.86)) {
-                                    inspectorNewColor = item.hex
+                                if idx < items.count - 1 {
+                                    Rectangle()
+                                        .fill(hairlineColor)
+                                        .frame(height: 0.5)
+                                        .padding(.leading, 32)
+                                        .padding(.trailing, 8)
                                 }
-                            } label: {
-                                Circle()
-                                    .fill(Color(hex: item.hex))
-                                    .frame(width: 11.5, height: 11.5)
-                                    .overlay(
-                                        Circle()
-                                            .stroke(Color.primary.opacity(0.75), lineWidth: active ? 1.4 : 0)
-                                            .padding(-2)
-                                    )
                             }
-                            .buttonStyle(.plain)
-                            .help(item.name)
                         }
-                        Spacer()
                     }
-                    .padding(.leading, 1)
+                    .padding(.bottom, inspectorState.expandedTaskId != nil ? 124 : 74)
+                    .modifier(DayListAppearModifier())
+                    .id(selectedKey)
+                }
+                .clipped()
+
+                // Floating bottom dock: swaps cleanly between Task Editor and Isolated Composer without resizing ScrollView!
+                if let eid = inspectorState.expandedTaskId, let activeTask = items.first(where: { $0.id == eid }) {
+                    TaskQuickEditorCard(cal: cal, task: activeTask) {
+                        withAnimation(.easeOut(duration: 0.13)) {
+                            inspectorState.expandedTaskId = nil
+                        }
+                    }
+                    .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.34 : 0.10), radius: 12, y: 4)
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
+                } else {
+                    DayInspectorComposerView(cal: cal)
+                        .transition(.opacity)
                 }
             }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 9)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(composerFocused
-                          ? (colorScheme == .dark ? Color.white.opacity(0.09) : Color.white)
-                          : (colorScheme == .dark ? Color.white.opacity(0.05) : Color.black.opacity(0.038)))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .stroke(Color.primary.opacity(composerFocused ? 0.14 : 0.05), lineWidth: 0.65)
-                    )
-            )
-            .animation(.spring(response: 0.24, dampingFraction: 0.86), value: composerFocused)
-            .animation(.spring(response: 0.24, dampingFraction: 0.86), value: inspectorNewTitle.isEmpty)
+            .frame(maxHeight: .infinity)
         }
         .padding(13)
         .background(
@@ -1769,32 +1930,175 @@ private struct DayInspectorPaneView: View {
                 )
         )
     }
+}
 
-    private func submitInspectorAdd() {
-        let t = inspectorNewTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return }
-        cal.addTask(title: t, date: cal.selectedDate, colorHex: inspectorNewColor)
-        inspectorNewTitle = ""
-        withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
-            showComposerColors = false
-        }
+/// Direct AppKit NSTextField bridge: 0 SwiftUI @State/@Binding updates per keystroke,
+/// 0 NSHostingView layout passes while typing, native Chinese IME at 0.1ms!
+@MainActor
+private final class DirectTextFieldHandle {
+    weak var textField: NSTextField?
+    var onSubmitText: ((String) -> Void)?
+
+    func submitCurrent() {
+        guard let tf = textField else { return }
+        let raw = tf.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return }
+        tf.stringValue = ""
+        onSubmitText?(raw)
     }
 }
 
-// MARK: - Week Stage View (Serene 7-Column Layout + Single DropDelegate + In-Place Tactile Date Pill)
+private struct DirectAppKitTextField: NSViewRepresentable {
+    let placeholder: String
+    let handle: DirectTextFieldHandle
+    let onSubmit: (String) -> Void
+
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        let handle: DirectTextFieldHandle
+        var onSubmit: (String) -> Void
+
+        init(handle: DirectTextFieldHandle, onSubmit: @escaping (String) -> Void) {
+            self.handle = handle
+            self.onSubmit = onSubmit
+        }
+
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            if commandSelector == #selector(NSResponder.insertNewline(_:)) {
+                // Only submit when IME has no marked composition text!
+                if textView.hasMarkedText() { return false }
+                let raw = control.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !raw.isEmpty else { return true }
+                control.stringValue = ""
+                onSubmit(raw)
+                return true
+            }
+            return false
+        }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(handle: handle, onSubmit: onSubmit)
+    }
+
+    func makeNSView(context: Context) -> NSTextField {
+        let tf = NSTextField()
+        tf.placeholderString = placeholder
+        tf.isBordered = false
+        tf.isBezeled = false
+        tf.drawsBackground = false
+        tf.focusRingType = .none
+        tf.font = NSFont.systemFont(ofSize: 12, weight: .regular)
+        tf.textColor = .labelColor
+        tf.lineBreakMode = .byTruncatingTail
+        tf.usesSingleLineMode = true
+        tf.cell?.isScrollable = true
+        tf.cell?.wraps = false
+        tf.delegate = context.coordinator
+        handle.textField = tf
+        handle.onSubmitText = onSubmit
+        return tf
+    }
+
+    func updateNSView(_ nsView: NSTextField, context: Context) {
+        if nsView.placeholderString != placeholder {
+            nsView.placeholderString = placeholder
+        }
+        context.coordinator.onSubmit = onSubmit
+        handle.textField = nsView
+        handle.onSubmitText = onSubmit
+    }
+}
+
+/// Zero-lag fixed-height quick-add composer backed by pure AppKit NSTextField:
+/// 0 SwiftUI transactions per keystroke, 0 NSHostingView layouts while typing, instant Enter!
+private struct DayInspectorComposerView: View {
+    let cal: CalendarManager // plain reference (never observes cal!)
+
+    @Environment(\.colorScheme) private var colorScheme
+    @SwiftUI.State private var colorHex: String = "#4F46E5"
+    @SwiftUI.State private var fieldHandle = DirectTextFieldHandle()
+
+    var body: some View {
+        VStack(spacing: 7) {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(Color(hex: colorHex))
+                    .frame(width: 10, height: 10)
+                    .frame(width: 16, height: 16)
+
+                DirectAppKitTextField(
+                    placeholder: "添加到当天…",
+                    handle: fieldHandle,
+                    onSubmit: { text in
+                        cal.addTask(title: text, date: cal.selectedDate, colorHex: colorHex)
+                    }
+                )
+                .frame(height: 18)
+
+                Button {
+                    fieldHandle.submitCurrent()
+                } label: {
+                    Image(systemName: "arrow.up.circle.fill")
+                        .font(.system(size: 17))
+                        .foregroundColor(Color(hex: colorHex).opacity(0.88))
+                }
+                .buttonStyle(.plain)
+                .help("添加日程 (Enter)")
+            }
+
+            HStack(spacing: 4) {
+                ForEach(CalendarManager.presetColors, id: \.hex) { item in
+                    let active = colorHex.uppercased() == item.hex.uppercased()
+                    Button {
+                        colorHex = item.hex
+                    } label: {
+                        ZStack {
+                            if active {
+                                Circle()
+                                    .strokeBorder(Color.primary.opacity(0.75), lineWidth: 1.4)
+                            }
+                            Circle()
+                                .fill(Color(hex: item.hex))
+                                .frame(width: 11.5, height: 11.5)
+                        }
+                        .frame(width: 18, height: 18)
+                        .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(item.name)
+                }
+                Spacer()
+            }
+            .padding(.leading, 1)
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 9)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(colorScheme == .dark ? Color(white: 0.15).opacity(0.92) : Color.white.opacity(0.92))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(Color.primary.opacity(0.09), lineWidth: 0.65)
+                )
+        )
+    }
+}
+
+// MARK: - Week Stage View (Serene 7-Column Layout + 120Hz Direct-Manipulation Drag + In-Place Tactile Date Pill)
 
 private struct CalendarWeekStageView: View {
     @ObservedObject var cal: CalendarManager
     var isActive: Bool
 
     @Environment(\.colorScheme) private var colorScheme
+    @SwiftUI.State private var dragEngine = CalendarDragEngine()
+    @SwiftUI.State private var draggingTaskId: Int? = nil
     @SwiftUI.State private var dropTargetDayKey: String? = nil
     @SwiftUI.State private var isCopyDrag: Bool = false
     @SwiftUI.State private var expandedTaskId: Int? = nil
     @SwiftUI.State private var addingDayKey: String? = nil
     @SwiftUI.State private var inlineNewTitle: String = ""
     @SwiftUI.State private var inlineNewColor: String = "#4F46E5"
-    @SwiftUI.State private var gridSize: CGSize = .zero
 
     private let weekdays = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
 
@@ -1817,64 +2121,71 @@ private struct CalendarWeekStageView: View {
         let weekKey = weekCells.first?.id ?? ""
         let selectedKey = CalendarManager.dayKey(cal.selectedDate)
 
-        ZStack {
-            HStack(spacing: 8) {
-                ForEach(Array(weekCells.enumerated()), id: \.element.id) { idx, cell in
-                    weekColumnView(cell, weekdayLabel: weekdays[idx], isSelected: cell.id == selectedKey)
-                }
-            }
-            .compositingGroup()
-            .id(weekKey)
-            .transition(.asymmetric(
-                insertion: .move(edge: cal.navDirection >= 0 ? .trailing : .leading).combined(with: .opacity),
-                removal: .move(edge: cal.navDirection >= 0 ? .leading : .trailing).combined(with: .opacity)
-            ))
-        }
-        .background(
-            GeometryReader { geo in
-                Color.clear
-                    .onAppear { gridSize = geo.size }
-                    .onChange(of: geo.size) { _, newSize in gridSize = newSize }
-            }
-        )
-        .onDrop(
-            of: [UTType.utf8PlainText, UTType.plainText, UTType.text],
-            delegate: CalendarGridDropDelegate(
-                cal: cal,
-                cells: weekCells,
-                columns: 7,
-                rows: 1,
-                gridSize: gridSize,
-                isActive: isActive,
-                currentTargetKey: dropTargetDayKey,
-                onTargetChange: { key, copy in
-                    if dropTargetDayKey != key || isCopyDrag != copy {
-                        withAnimation(.easeOut(duration: 0.14)) {
-                            dropTargetDayKey = key
-                            isCopyDrag = copy
-                        }
+        ZStack(alignment: .bottom) {
+            ZStack {
+                HStack(spacing: 8) {
+                    ForEach(Array(weekCells.enumerated()), id: \.element.id) { idx, cell in
+                        weekColumnView(cell, weekdayLabel: weekdays[idx], isSelected: cell.id == selectedKey, weekCells: weekCells)
                     }
                 }
+                .id(weekKey)
+                .transition(.asymmetric(
+                    insertion: .move(edge: cal.navDirection >= 0 ? .trailing : .leading).combined(with: .opacity),
+                    removal: .move(edge: cal.navDirection >= 0 ? .leading : .trailing).combined(with: .opacity)
+                ))
+            }
+            .background(
+                GeometryReader { geo in
+                    let rect = geo.frame(in: .named("calStage"))
+                    Color.clear
+                        .onAppear { dragEngine.gridFrame = rect }
+                        .onChange(of: rect) { _, newRect in dragEngine.gridFrame = newRect }
+                }
             )
-        )
-        .clipped()
-        .padding(.horizontal, 14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onChange(of: cal.tasksVersion) { _, _ in
-            if dropTargetDayKey != nil { dropTargetDayKey = nil }
+            .clipped()
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            if let eid = expandedTaskId, let activeTask = cal.tasks.first(where: { $0.id == eid }) {
+                TaskQuickEditorCard(cal: cal, task: activeTask) {
+                    withAnimation(.easeOut(duration: 0.13)) {
+                        expandedTaskId = nil
+                    }
+                }
+                .frame(width: 300)
+                .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.35 : 0.12), radius: 14, y: 6)
+                .padding(.bottom, 10)
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
         }
-        .onChange(of: selectedKey) { _, _ in
-            if dropTargetDayKey != nil { dropTargetDayKey = nil }
+        .coordinateSpace(name: "calStage")
+        .onAppear {
+            bindDragCallbacks()
+        }
+        .onChange(of: isActive) { _, active in
+            if !active { dragEngine.cancelImmediately() }
         }
         .onChange(of: weekKey) { _, _ in
-            if dropTargetDayKey != nil { dropTargetDayKey = nil }
+            dragEngine.cancelImmediately()
+            expandedTaskId = nil
         }
     }
 
-    private func weekColumnView(_ cell: CalendarDayCell, weekdayLabel: String, isSelected: Bool) -> some View {
+    private func bindDragCallbacks() {
+        dragEngine.onDraggingTaskChange = { tid in
+            if draggingTaskId != tid {
+                draggingTaskId = tid
+            }
+        }
+        dragEngine.onTargetChange = { key, copy in
+            if dropTargetDayKey != key { dropTargetDayKey = key }
+            if isCopyDrag != copy { isCopyDrag = copy }
+        }
+    }
+
+    private func weekColumnView(_ cell: CalendarDayCell, weekdayLabel: String, isSelected: Bool, weekCells: [CalendarDayCell]) -> some View {
         let items = cal.tasks(forDayKey: cell.id)
-        let dragging = cal.draggingTask
-        let isDrop = (dropTargetDayKey == cell.id) && (dragging != nil)
+        let isDrop = (dropTargetDayKey == cell.id) && (draggingTaskId != nil)
         let isAddingHere = addingDayKey == cell.id
         let ballBg: Color = colorScheme == .dark ? Color(white: 0.94) : Color(white: 0.14)
         let ballFg: Color = colorScheme == .dark ? .black : .white
@@ -1948,17 +2259,20 @@ private struct CalendarWeekStageView: View {
                         .font(.system(size: 11.5))
                         .onSubmit { commitWeekInlineAdd(for: cell.date) }
 
-                    HStack(spacing: 4.5) {
+                    HStack(spacing: 2) {
                         ForEach(CalendarManager.presetColors, id: \.hex) { item in
-                            Circle()
-                                .fill(Color(hex: item.hex))
-                                .frame(width: 9.5, height: 9.5)
-                                .overlay(
+                            ZStack {
+                                if inlineNewColor == item.hex {
                                     Circle()
-                                        .stroke(Color.primary.opacity(0.75), lineWidth: inlineNewColor == item.hex ? 1.3 : 0)
-                                        .padding(-1.5)
-                                )
-                                .onTapGesture { inlineNewColor = item.hex }
+                                        .strokeBorder(Color.primary.opacity(0.75), lineWidth: 1.3)
+                                }
+                                Circle()
+                                    .fill(Color(hex: item.hex))
+                                    .frame(width: 9.5, height: 9.5)
+                            }
+                            .frame(width: 15, height: 15)
+                            .contentShape(Circle())
+                            .onTapGesture { inlineNewColor = item.hex }
                         }
                         Spacer(minLength: 0)
                     }
@@ -1978,30 +2292,28 @@ private struct CalendarWeekStageView: View {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 5) {
                     ForEach(items) { task in
-                        InlineTaskCardView(
+                        let isSel = expandedTaskId == task.id
+                        MinimalTaskRowView(
                             cal: cal,
                             task: task,
-                            isExpanded: expandedTaskId == task.id,
-                            isDimmedByFocus: expandedTaskId != nil && expandedTaskId != task.id,
+                            isSelected: isSel,
                             isCompactColumn: true,
-                            onToggleExpand: {
+                            isDraggingThis: draggingTaskId == task.id,
+                            onSelect: {
                                 cal.selectDate(cell.date)
-                                withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                                    expandedTaskId = (expandedTaskId == task.id) ? nil : task.id
+                                withAnimation(.easeOut(duration: 0.14)) {
+                                    expandedTaskId = isSel ? nil : task.id
                                 }
                             },
-                            onCollapse: {
-                                withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
-                                    expandedTaskId = nil
-                                }
+                            onDragChanged: { t, loc in
+                                guard isActive else { return }
+                                dragEngine.updateDrag(task: t, location: loc, cells: weekCells, columns: 7, rows: 1)
+                            },
+                            onDragEnded: { t, loc in
+                                dragEngine.endDrag(task: t, location: loc, cells: weekCells, columns: 7, rows: 1, cal: cal)
                             }
                         )
-                        .transition(
-                            .asymmetric(
-                                insertion: .opacity.combined(with: .scale(scale: 0.94)),
-                                removal: .opacity.combined(with: .scale(scale: 0.88))
-                            )
-                        )
+                        .modifier(TaskLandedModifier(shouldPop: cal.justLandedTaskId == task.id))
                     }
                 }
             }

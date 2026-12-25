@@ -175,10 +175,10 @@ struct NotchIslandView: View {
     @ObservedObject var state: IslandState
     @ObservedObject var monitor: AntigravityMonitor
     @ObservedObject var workrooms: WorkroomManager
-    @ObservedObject var calendar: CalendarManager
-    @ObservedObject var network: NetworkMonitor
-    @ObservedObject var smartFiles: SmartFileManager
-    @ObservedObject var prompts: PromptVaultManager
+    let calendar: CalendarManager
+    let network: NetworkMonitor
+    let smartFiles: SmartFileManager
+    let prompts: PromptVaultManager
 
     private var primaryFg: Color { .primary }
     private var secondaryFg: Color { .secondary }

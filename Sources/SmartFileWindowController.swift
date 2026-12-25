@@ -22,6 +22,7 @@ final class SmartFileWindowController: NSObject, NSWindowDelegate {
     private var localMouseMonitor: Any?
     private var hoverCloseTask: DispatchWorkItem?
     private var activeScreen: NSScreen?
+    private var dismissToken: UInt64 = 0
 
     private var cardW: CGFloat = 780
     private var cardH: CGFloat = 450
@@ -68,9 +69,10 @@ final class SmartFileWindowController: NSObject, NSWindowDelegate {
         positionUnderNotch()
 
         guard let p = panel else { return }
+        dismissToken &+= 1
         state.isRoomExpanded = true
         p.ignoresMouseEvents = false
-        p.alphaValue = 1.0
+        p.resetForStageShow()
         p.orderFrontRegardless()
         p.makeKey()
         animateExpand()
@@ -133,32 +135,16 @@ final class SmartFileWindowController: NSObject, NSWindowDelegate {
             return
         }
 
-        if let layer = cardView?.layer {
-            CATransaction.begin()
-            CATransaction.setCompletionBlock { [weak self] in
-                MainActor.assumeIsolated {
-                    self?.panel?.orderOut(nil)
-                    self?.panel?.ignoresMouseEvents = false
-                    self?.cardView?.layer?.removeAllAnimations()
-                    self?.cardView?.layer?.opacity = 1.0
-                    self?.cardView?.layer?.transform = CATransform3DIdentity
-                    self?.state.isRoomExpanded = false
-                }
-            }
-            let fade = CABasicAnimation(keyPath: "opacity")
-            fade.fromValue = 1.0
-            fade.toValue = 0.0
-            fade.duration = 0.12
-            fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            fade.fillMode = .forwards
-            fade.isRemovedOnCompletion = false
-            layer.add(fade, forKey: "smartCloseFade")
-            CATransaction.commit()
-        } else {
-            p.orderOut(nil)
-            p.ignoresMouseEvents = false
-            state.isRoomExpanded = false
-        }
+        dismissToken &+= 1
+        let token = dismissToken
+        p.animateNotchDismiss(
+            cardView: cardView,
+            hostingView: hostingView,
+            padX: padX,
+            padBottom: padBottom,
+            shouldFinish: { [weak self] in self?.dismissToken == token },
+            onComplete: { [weak self] in self?.state.isRoomExpanded = false }
+        )
     }
 
     private func positionUnderNotch() {
@@ -312,7 +298,7 @@ final class SmartFileWindowController: NSObject, NSWindowDelegate {
                     }
                 }
                 hoverCloseTask = task
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.20, execute: task)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: task)
             }
         } else {
             hoverCloseTask?.cancel()

@@ -274,6 +274,7 @@ final class CalendarManager: ObservableObject {
             }
             defer { sqlite3_close(handle) }
             sqlite3_busy_timeout(handle, 1000)
+            sqlite3_exec(handle, "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;", nil, nil, nil)
             let sql = """
             CREATE TABLE IF NOT EXISTS tasks (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -354,15 +355,13 @@ final class CalendarManager: ObservableObject {
         let endKey = Self.nextDayKey(startKey)
         let path = dbPath
 
-        ioQueue.async { [weak self] in
-            var db: OpaquePointer?
-            guard sqlite3_open(path, &db) == SQLITE_OK, let handle = db else {
-                if let db { sqlite3_close(db) }
-                return
-            }
+        // Single-pass WAL insert (~0.5-1.5ms): real SQLite rowid immediately -> ZERO tempId->realId double-redraw!
+        var insertedId: Int = 0
+        var db: OpaquePointer?
+        if sqlite3_open(path, &db) == SQLITE_OK, let handle = db {
             defer { sqlite3_close(handle) }
-            sqlite3_busy_timeout(handle, 1000)
-
+            sqlite3_busy_timeout(handle, 500)
+            sqlite3_exec(handle, "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;", nil, nil, nil)
             let sql = "INSERT INTO tasks (title, start_date, end_date, all_day, is_completed, color_hex) VALUES (?, ?, ?, 1, 0, ?)"
             var stmt: OpaquePointer?
             if sqlite3_prepare_v2(handle, sql, -1, &stmt, nil) == SQLITE_OK, let s = stmt {
@@ -372,23 +371,41 @@ final class CalendarManager: ObservableObject {
                 sqlite3_bind_text(s, 2, startKey, -1, transient)
                 sqlite3_bind_text(s, 3, endKey, -1, transient)
                 sqlite3_bind_text(s, 4, colorHex, -1, transient)
-                sqlite3_step(s)
+                if sqlite3_step(s) == SQLITE_DONE {
+                    insertedId = Int(sqlite3_last_insert_rowid(handle))
+                }
             }
-            DispatchQueue.main.async {
-                self?.reload(force: true)
-            }
+        } else if let db {
+            sqlite3_close(db)
         }
+        if let mdate = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date {
+            self.lastModDate = mdate
+        }
+        let finalId = insertedId > 0 ? insertedId : (-Int(Date().timeIntervalSinceReferenceDate * 1000) - Int.random(in: 1...999))
+        let newTask = CalendarTask(
+            id: finalId,
+            title: trimmed,
+            startDate: startKey,
+            endDate: endKey,
+            allDay: true,
+            isCompleted: false,
+            colorHex: colorHex
+        )
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        markTaskLanded(finalId)
+        var nextTasks = tasks
+        nextTasks.append(newTask)
+        nextTasks.sort { ($0.startDate, $0.id) < ($1.startDate, $1.id) }
+        tasks = nextTasks
     }
 
 
     func toggleTask(_ task: CalendarTask) {
         let newState = !task.isCompleted
-        // Optimistic animated UI update + subtle trackpad haptic
+        // Optimistic UI update + subtle trackpad haptic
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
         if let idx = tasks.firstIndex(where: { $0.id == task.id }) {
-            withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
-                tasks[idx].isCompleted = newState
-            }
+            tasks[idx].isCompleted = newState
         }
         let tid = task.id
         let path = dbPath
@@ -408,8 +425,9 @@ final class CalendarManager: ObservableObject {
                 sqlite3_bind_int(s, 2, Int32(tid))
                 sqlite3_step(s)
             }
+            let mdate = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
             DispatchQueue.main.async {
-                self?.reload(force: true)
+                if let mdate { self?.lastModDate = mdate }
             }
         }
     }
@@ -417,9 +435,7 @@ final class CalendarManager: ObservableObject {
 
     func updateTaskColor(id: Int, colorHex: String) {
         if let idx = tasks.firstIndex(where: { $0.id == id }) {
-            withAnimation(.easeInOut(duration: 0.18)) {
-                tasks[idx].colorHex = colorHex
-            }
+            tasks[idx].colorHex = colorHex
         }
         let path = dbPath
         ioQueue.async { [weak self] in
@@ -440,8 +456,9 @@ final class CalendarManager: ObservableObject {
                 sqlite3_bind_int(s, 2, Int32(id))
                 sqlite3_step(s)
             }
+            let mdate = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
             DispatchQueue.main.async {
-                self?.reload(force: true)
+                if let mdate { self?.lastModDate = mdate }
             }
         }
     }
@@ -453,12 +470,10 @@ final class CalendarManager: ObservableObject {
         let startKey = Self.dayKey(startDate)
         let endKey = Self.nextDayKey(startKey)
         if let idx = tasks.firstIndex(where: { $0.id == id }) {
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                tasks[idx].title = trimmed
-                tasks[idx].colorHex = colorHex
-                tasks[idx].startDate = startKey
-                tasks[idx].endDate = endKey
-            }
+            tasks[idx].title = trimmed
+            tasks[idx].colorHex = colorHex
+            tasks[idx].startDate = startKey
+            tasks[idx].endDate = endKey
         }
         let path = dbPath
         ioQueue.async { [weak self] in
@@ -482,8 +497,9 @@ final class CalendarManager: ObservableObject {
                 sqlite3_bind_int(s, 5, Int32(id))
                 sqlite3_step(s)
             }
+            let mdate = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
             DispatchQueue.main.async {
-                self?.reload(force: true)
+                if let mdate { self?.lastModDate = mdate }
             }
         }
     }
@@ -507,9 +523,23 @@ final class CalendarManager: ObservableObject {
         let title = existing.title
         let colorHex = existing.colorHex
         let path = dbPath
-        if targetDate != nil {
-            NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
-        }
+
+        // Optimistic instant insert so ⌥-drag touchdown starts on frame 0 with zero DB wait!
+        let tempId = -Int(Date().timeIntervalSinceReferenceDate * 1000) - Int.random(in: 1...999)
+        let optimistic = CalendarTask(
+            id: tempId,
+            title: title,
+            startDate: startKey,
+            endDate: endKey,
+            allDay: true,
+            isCompleted: false,
+            colorHex: colorHex
+        )
+        markTaskLanded(tempId)
+        var nextTasks = tasks
+        nextTasks.append(optimistic)
+        nextTasks.sort { ($0.startDate, $0.id) < ($1.startDate, $1.id) }
+        tasks = nextTasks
 
         ioQueue.async { [weak self] in
             var db: OpaquePointer?
@@ -520,6 +550,7 @@ final class CalendarManager: ObservableObject {
             defer { sqlite3_close(handle) }
             sqlite3_busy_timeout(handle, 1000)
 
+            var insertedId: Int = 0
             let sql = "INSERT INTO tasks (title, start_date, end_date, all_day, is_completed, color_hex) VALUES (?, ?, ?, 1, 0, ?)"
             var stmt: OpaquePointer?
             if sqlite3_prepare_v2(handle, sql, -1, &stmt, nil) == SQLITE_OK, let s = stmt {
@@ -529,10 +560,29 @@ final class CalendarManager: ObservableObject {
                 sqlite3_bind_text(s, 2, startKey, -1, transient)
                 sqlite3_bind_text(s, 3, endKey, -1, transient)
                 sqlite3_bind_text(s, 4, colorHex, -1, transient)
-                sqlite3_step(s)
+                if sqlite3_step(s) == SQLITE_DONE {
+                    insertedId = Int(sqlite3_last_insert_rowid(handle))
+                }
             }
+            let mdate = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
             DispatchQueue.main.async {
-                self?.reload(force: true)
+                guard let self else { return }
+                if let mdate { self.lastModDate = mdate }
+                if insertedId > 0, let idx = self.tasks.firstIndex(where: { $0.id == tempId }) {
+                    let realTask = CalendarTask(
+                        id: insertedId,
+                        title: title,
+                        startDate: startKey,
+                        endDate: endKey,
+                        allDay: true,
+                        isCompleted: false,
+                        colorHex: colorHex
+                    )
+                    if self.justLandedTaskId == tempId {
+                        self.justLandedTaskId = insertedId
+                    }
+                    self.tasks[idx] = realTask
+                }
             }
         }
     }
@@ -552,12 +602,13 @@ final class CalendarManager: ObservableObject {
         let newEnd = Self.dayKey(newEndDate)
 
         if let idx = tasks.firstIndex(where: { $0.id == id }) {
-            NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
             markTaskLanded(id)
-            withAnimation(.spring(response: 0.20, dampingFraction: 0.88)) {
-                tasks[idx].startDate = newStart
-                tasks[idx].endDate = newEnd
-            }
+            // Keep tasks in SQL sort order WITHOUT global 42-cell withAnimation so ONLY the landed pill animates at 120Hz!
+            var updated = tasks
+            updated[idx].startDate = newStart
+            updated[idx].endDate = newEnd
+            updated.sort { ($0.startDate, $0.id) < ($1.startDate, $1.id) }
+            tasks = updated
         }
 
         let path = dbPath
@@ -580,8 +631,10 @@ final class CalendarManager: ObservableObject {
                 sqlite3_bind_int(s, 3, Int32(id))
                 sqlite3_step(s)
             }
+            // Record new mdate so the 3s external poller doesn't needlessly re-flash our own write mid-animation
+            let mdate = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
             DispatchQueue.main.async {
-                self?.reload(force: true)
+                if let mdate { self?.lastModDate = mdate }
             }
         }
     }
@@ -589,9 +642,7 @@ final class CalendarManager: ObservableObject {
 
     func deleteTask(id: Int) {
         NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
-        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-            tasks.removeAll { $0.id == id }
-        }
+        tasks.removeAll { $0.id == id }
         let path = dbPath
         ioQueue.async { [weak self] in
             var db: OpaquePointer?
@@ -608,8 +659,9 @@ final class CalendarManager: ObservableObject {
                 sqlite3_bind_int(s, 1, Int32(id))
                 sqlite3_step(s)
             }
+            let mdate = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
             DispatchQueue.main.async {
-                self?.reload(force: true)
+                if let mdate { self?.lastModDate = mdate }
             }
         }
     }
@@ -620,12 +672,10 @@ final class CalendarManager: ObservableObject {
         let work = DispatchWorkItem { [weak self] in
             Task { @MainActor in
                 guard let self, self.justLandedTaskId == id else { return }
-                withAnimation(.easeOut(duration: 0.16)) {
-                    self.justLandedTaskId = nil
-                }
+                self.justLandedTaskId = nil
             }
         }
         landedClearWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.34, execute: work)
     }
 }

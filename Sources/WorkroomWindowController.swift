@@ -139,6 +139,7 @@ final class WorkroomWindowController: NSObject, NSWindowDelegate, WKNavigationDe
     private var localMouseMonitor: Any?
     private var hoverCloseTask: DispatchWorkItem?
     private var activeScreen: NSScreen?
+    private var dismissToken: UInt64 = 0
 
     private let cardW: CGFloat = 820
     private let cardH: CGFloat = 470
@@ -219,10 +220,11 @@ final class WorkroomWindowController: NSObject, NSWindowDelegate, WKNavigationDe
         }
 
         guard let p = panel else { return }
+        dismissToken &+= 1
         webView?.isHidden = false
         state.isRoomExpanded = true
         p.ignoresMouseEvents = false
-        p.alphaValue = 1.0
+        p.resetForStageShow()
         p.orderFrontRegardless()
         p.makeKey()
         animateExpand()
@@ -415,34 +417,16 @@ final class WorkroomWindowController: NSObject, NSWindowDelegate, WKNavigationDe
             return
         }
 
-        if let layer = cardView?.layer {
-            let b = layer.bounds
-            if b.width > 0 && layer.anchorPoint != CGPoint(x: 0.5, y: 1.0) {
-                layer.anchorPoint = CGPoint(x: 0.5, y: 1.0)
-                layer.position = CGPoint(x: padX + b.width / 2, y: padBottom + b.height)
-            }
-            let shrink = CABasicAnimation(keyPath: "transform")
-            shrink.duration = 0.13
-            shrink.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            shrink.fromValue = CATransform3DIdentity
-            shrink.toValue = CATransform3DMakeScale(0.86, 0.78, 1.0)
-            shrink.fillMode = .forwards
-            shrink.isRemovedOnCompletion = false
-            layer.add(shrink, forKey: "islandMorphOut")
-        }
-
-        NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = 0.12
-            p.animator().alphaValue = 0.0
-        }, completionHandler: { [weak self] in
-            MainActor.assumeIsolated {
-                self?.panel?.orderOut(nil)
-                self?.panel?.ignoresMouseEvents = false
-                self?.cardView?.layer?.removeAllAnimations()
-                self?.cardView?.layer?.transform = CATransform3DIdentity
-                self?.state.isRoomExpanded = false
-            }
-        })
+        dismissToken &+= 1
+        let token = dismissToken
+        p.animateNotchDismiss(
+            cardView: cardView,
+            hostingView: nil,
+            padX: padX,
+            padBottom: padBottom,
+            shouldFinish: { [weak self] in self?.dismissToken == token },
+            onComplete: { [weak self] in self?.state.isRoomExpanded = false }
+        )
     }
 
     private func startHoverTracking() {
