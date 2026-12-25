@@ -196,7 +196,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         let menu = NSMenu()
-        menu.addItem(NSMenuItem(title: "Toggle NotchIsland", action: #selector(toggleIsland), keyEquivalent: "i"))
+        menu.addItem(NSMenuItem(title: "Toggle Notch My Problem", action: #selector(toggleIsland), keyEquivalent: "i"))
         menu.addItem(NSMenuItem(title: "Workroom Studio Window", action: #selector(toggleWorkroomWindow), keyEquivalent: "r"))
         menu.addItem(NSMenuItem(title: "Full Month Calendar", action: #selector(toggleCalendarWindow), keyEquivalent: "c"))
         menu.addItem(NSMenuItem(title: "Smart Predictive Files", action: #selector(toggleSmartFilesWindow), keyEquivalent: "f"))
@@ -215,7 +215,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(loginItem)
         launchAtLoginMenuItem = loginItem
         menu.addItem(NSMenuItem.separator())
-        menu.addItem(NSMenuItem(title: "Quit NotchIsland", action: #selector(quitApp), keyEquivalent: "q"))
+        menu.addItem(NSMenuItem(title: "Quit Notch My Problem", action: #selector(quitApp), keyEquivalent: "q"))
         menu.delegate = self
         item.menu = menu
         statusItem = item

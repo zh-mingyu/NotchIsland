@@ -1,10 +1,10 @@
 <div align="center">
 
-# NotchIsland
+# Notch My Problem
 
-### Stop `Cmd+Tab`-ing across AI coding sessions just to see if they're done.
+### Stop `Cmd+Tab`-ing across AI coding sessions. Drop it in the notch — *it's Notch My Problem.*
 
-A **`~1 MB` download (`~5 MB` native app · `~1%` idle CPU)** pure **Swift 6 + SwiftUI + AppKit** Liquid Glass Dynamic Island, Spatial AI Workrooms, 120Hz Native Calendar, Prompt Vault, Predictive Smart Folders, Network Monitor, Radial Pie Menu & Touch ID Privacy Veil for macOS — **zero Electron, zero third-party dependencies, 100% free & open source**.
+<sub>Formerly <i>NotchIsland</i> · A **`~1 MB` download (`~5 MB` native app · `~1%` idle CPU)** pure **Swift 6 + SwiftUI + AppKit** Liquid Glass command hub for macOS — AI Agent Monitor, Spatial Workrooms, 120Hz Native Calendar, Prompt Vault, Predictive Smart Folders, Network Monitor, Radial Pie Menu & Touch ID Privacy Veil. **Zero Electron, zero third-party dependencies, 100% free & open source.**</sub>
 
 [![GitHub Stars](https://img.shields.io/github/stars/zh-mingyu/NotchIsland?style=flat&logo=github&color=f59e0b)](https://github.com/zh-mingyu/NotchIsland/stargazers)
 [![Latest Release](https://img.shields.io/github/v/release/zh-mingyu/NotchIsland?style=flat&color=007AFF)](https://github.com/zh-mingyu/NotchIsland/releases)
@@ -16,7 +16,7 @@ A **`~1 MB` download (`~5 MB` native app · `~1%` idle CPU)** pure **Swift 6 + S
 
 [**⬇️ Download Latest Release (`NotchIsland.zip`)**](https://github.com/zh-mingyu/NotchIsland/releases/latest) · [**⚡ Build from Source**](#option-2-build-from-source-zero-gatekeeper-prompt) · [**⭐ Star on GitHub**](https://github.com/zh-mingyu/NotchIsland/stargazers)
 
-> ⭐ **Enjoying NotchIsland?** If you clone or download it and it saves you from `Cmd+Tab` hell, please consider leaving a **Star** at the top-right — it's free, takes 0.5 seconds, and keeps this indie zero-Electron project going!
+> ⭐ **Digging the name — or the `~1 MB` zero-Electron speed?** If you clone or download **Notch My Problem** and it saves you from `Cmd+Tab` hell, drop a **Star** at the top-right — it's free, takes 0.5 seconds, and keeps this indie Mac project alive!
 
 </div>
 
@@ -39,7 +39,7 @@ A **`~1 MB` download (`~5 MB` native app · `~1%` idle CPU)** pure **Swift 6 + S
 
 ---
 
-## Why NotchIsland?
+## Why Notch My Problem?
 
 If you juggle multiple AI coding agents on Mac (**Antigravity**, **Claude Code / Desktop**, **Codex**, **DeepSeek Harness**), you probably hit the same four daily paper cuts:
 
@@ -61,7 +61,7 @@ If you juggle multiple AI coding agents on Mac (**Antigravity**, **Claude Code /
 
 ## Engineered for Locked 120Hz (Not Another Wrapper)
 
-Most floating macOS utilities drop frames the second you drag a card or type into a frosted glass window. NotchIsland sweats the AppKit / Core Animation internals so every interaction feels like first-party Apple software:
+Most floating macOS utilities drop frames the second you drag a card or type into a frosted glass window. **Notch My Problem** sweats the AppKit / Core Animation internals so every interaction feels like first-party Apple software:
 
 * **WindowServer-Level 120Hz Dragging** — Dragging a calendar task lifts a dedicated, pre-warmed `240 × 82` floating `NSPanel` moved directly via hardware `setFrameOrigin` (`0` main-window redraws per pixel moved, live target-date badge, `⌥`-drag duplication, and smooth spring snap-back).
 * **Zero-Reflow Editing & Native AppKit Input** — The calendar composer wraps a direct AppKit `NSTextField` (`0` SwiftUI layout transactions per keystroke, native Chinese/CJK IME), backed by **SQLite WAL** single-pass writes and a docked zero-reflow quick editor so `NSScrollView` never stutters.
@@ -111,7 +111,7 @@ Hold **Right `⌘`** (`0.14s`) or **Middle / Side Mouse Button** anywhere on scr
 
 | Trigger | Action |
 | :--- | :--- |
-| **Hover top-center** | Bloom NotchIsland open (or drag files directly onto top-center to stash) |
+| **Hover top-center** | Bloom **Notch My Problem** open (or drag files directly onto top-center to stash) |
 | **`⌘V` (in Shelf / Prompt)** | Stash copied files/screenshots/text onto Shelf, or save clipboard text directly into Prompt Vault |
 | **Drag / `⌥` + Drag (in Cal)** | Reschedule a task to another day / hold `⌥ Option` to duplicate |
 | **Hold Right `⌘` (`0.14s`) / Middle Click** | Open cursor-centered Liquid Glass Radial Pie Menu |
@@ -149,7 +149,7 @@ chmod +x build_and_run.sh
 
 Building a pure-Swift, zero-Electron, 120Hz native macOS utility takes a lot of late-night pixel-pushing.
 
-If you cloned NotchIsland and it feels good on your Mac:
+If you cloned **Notch My Problem** and it feels good on your Mac:
 - **Drop a ⭐ Star** at the top-right — it helps other macOS & AI-coding folks discover the project!
 - Found a bug or have a cool idea? Open an [Issue](https://github.com/zh-mingyu/NotchIsland/issues) — I read every single one.
 
